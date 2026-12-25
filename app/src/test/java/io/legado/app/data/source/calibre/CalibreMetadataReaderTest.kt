@@ -1,0 +1,118 @@
+package io.legado.app.data.source.calibre
+
+import io.legado.app.domain.model.LibFilter
+import io.legado.app.domain.model.LibSort
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class CalibreMetadataReaderTest {
+
+    private val sampleRoot = testResource("calibre/sample-library")
+    private fun readerOf(root: File = sampleRoot) =
+        CalibreMetadataReader(JdbcCalibreQueryRunner(File(root, "metadata.db").absolutePath))
+
+    @Test
+    fun `schema discovery and full field mapping`() = readerOf().use { reader ->
+        assertTrue(reader.tables().containsAll(listOf("books", "authors", "data", "ratings")))
+        assertTrue(reader.columns("books").contains("publisher"))
+
+        val book = reader.findBook(1)!!
+        assertEquals("三体", book.title)
+        assertEquals(listOf("刘慈欣", "姚海军"), book.authors)
+        assertEquals("三体三部曲", book.series)
+        assertEquals(1.0, book.seriesIndex, 0.0001)
+        assertEquals(listOf("科幻", "硬科幻"), book.tags)
+        assertEquals("重庆出版社", book.publisher)
+        assertEquals(listOf("zho"), book.languages)
+        assertEquals(5, book.rating)
+        assertTrue(book.intro.contains("三体") && book.intro.contains("文明发现了地球"))
+        assertFalse(book.intro.contains("<"))
+        assertTrue(book.hasCover)
+        assertEquals("Liu Cixin/Three Body (1)/cover.jpg", book.coverPath)
+        assertEquals("Liu Cixin/Three Body (1)", book.path)
+        assertEquals(3, book.formats.size)
+        assertEquals("EPUB", book.formats.first().format)
+        assertEquals("Liu Cixin/Three Body (1)/三体.epub", book.formats.first().relativePath)
+        assertEquals(12_345_678L, book.formats.first().size)
+        assertTrue(File(sampleRoot, book.formats.first().relativePath).isFile)
+        assertTrue(File(sampleRoot, book.coverPath!!).isFile)
+    }
+
+    @Test
+    fun `sql pushdown search filter sort and pagination`() = readerOf().use { reader ->
+        assertEquals(8, reader.queryBooks(LibFilter()).total)
+        assertEquals(setOf(1L, 2L, 3L), reader.queryBooks(LibFilter(query = "三体")).books.map { it.id }.toSet())
+        assertEquals(listOf(2L), reader.queryBooks(LibFilter(query = "宇宙社会学")).books.map { it.id })
+        assertEquals(setOf(1L, 2L, 3L), reader.queryBooks(LibFilter(author = "刘慈欣")).books.map { it.id }.toSet())
+        assertEquals(listOf(3L, 2L, 1L), reader.queryBooks(
+            LibFilter(series = "三体三部曲", sort = LibSort.SERIES, descending = true),
+        ).books.map { it.id })
+        assertEquals(setOf(1L, 2L, 3L), reader.queryBooks(LibFilter(tag = "科幻")).books.map { it.id }.toSet())
+        assertEquals(setOf(1L, 2L, 3L), reader.queryBooks(LibFilter(publisher = "重庆出版社")).books.map { it.id }.toSet())
+        assertEquals(setOf(1L, 2L, 7L), reader.queryBooks(LibFilter(format = "pdf")).books.map { it.id }.toSet())
+        assertEquals(listOf(5L), reader.queryBooks(LibFilter(language = "eng")).books.map { it.id })
+        assertEquals(setOf(1L, 3L), reader.queryBooks(LibFilter(minStars = 5)).books.map { it.id }.toSet())
+
+        val page = reader.queryBooks(LibFilter(sort = LibSort.TIMESTAMP, offset = 1, limit = 2))
+        assertEquals(8, page.total)
+        assertEquals(listOf(2L, 3L), page.books.map { it.id })
+
+        val facets = reader.facets()
+        assertTrue(facets.authors.containsAll(listOf("刘慈欣", "Jane Austen", "O'Neil")))
+        assertTrue(facets.series.contains("三体三部曲"))
+        assertTrue(facets.tags.containsAll(listOf("科幻", "硬科幻")))
+        assertTrue(facets.publishers.containsAll(listOf("重庆出版社", "Penguin")))
+        assertTrue(facets.formats.containsAll(listOf("EPUB", "MOBI", "PDF", "TXT")))
+        assertTrue(facets.languages.containsAll(listOf("zho", "eng")))
+    }
+
+    @Test
+    fun `user input is bound as sql parameter`() = readerOf().use { reader ->
+        val result = reader.queryBooks(LibFilter(query = "SQL'; DROP TABLE books; --"))
+        assertEquals(listOf(7L), result.books.map { it.id })
+        assertEquals(8, reader.queryBooks(LibFilter()).total)
+    }
+
+    @Test
+    fun `intro is stripped and truncated to 5000 chars`() = readerOf().use { reader ->
+        val book = reader.findBook(6)!!
+        assertEquals(5000, book.intro.length)
+        assertFalse(book.intro.contains("<"))
+        assertFalse(book.intro.contains("&"))
+    }
+
+    @Test
+    fun `missing columns degrade without crash`() {
+        readerOf(testResource("calibre/minimal-library")).use { reader ->
+            assertTrue(reader.tables().contains("books"))
+            assertFalse(reader.tables().contains("data"))
+            val book = reader.findBook(11)!!
+            assertEquals("精简库之书", book.title)
+            assertEquals("Legacy/Book", book.path)
+            assertEquals(listOf("老作者"), book.authors)
+            assertTrue(book.formats.isEmpty())
+            assertTrue(book.tags.isEmpty())
+            assertNull(book.coverPath)
+            assertEquals(1, reader.queryBooks(LibFilter()).total)
+            assertEquals(0, reader.queryBooks(LibFilter(query = "精简", tag = "科幻")).total)
+            assertEquals(0, reader.queryBooks(LibFilter(minStars = 3)).total)
+        }
+    }
+
+    @Test
+    fun `readonly queries do not create wal or shm`() {
+        val db = File(sampleRoot, "metadata.db")
+        val before = db.readBytes().contentHashCode()
+        readerOf().use { reader ->
+            reader.queryBooks(LibFilter(limit = 8))
+            reader.facets()
+        }
+        assertFalse(File(sampleRoot, "metadata.db-wal").exists())
+        assertFalse(File(sampleRoot, "metadata.db-shm").exists())
+        assertEquals(before, db.readBytes().contentHashCode())
+    }
+}
