@@ -4299,8 +4299,6 @@
     <string name="library_switcher_title">Switch library</string>
     <string name="library_builtin_explore_sub">Book sources &amp; categories</string>
     <string name="library_add_calibre">Add Calibre library</string>
-    <string name="library_readonly">Read-only</string>
-    <string name="library_readonly_notice">Read-only: metadata and format files only; metadata.db is never written back</string>
     <string name="library_switch_or_add">Switch or add library</string>
 
 </resources>

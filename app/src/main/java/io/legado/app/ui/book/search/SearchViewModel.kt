@@ -200,7 +200,23 @@ class SearchViewModel(
                 )
             }
 
-            is SearchIntent.AddToShelf -> conflictController.addToShelf(intent.book)
+            is SearchIntent.AddToShelf -> {
+                if (intent.book.origin == io.legado.app.data.source.calibre.CalibreSearchSource.URL) {
+                    // 书库条目不是 legado 书籍，加入书架需走详细页的下载并加入书架流程
+                    emitEffect(
+                        SearchEffect.OpenBookInfo(
+                            name = intent.book.name,
+                            author = intent.book.author,
+                            bookUrl = intent.book.bookUrl,
+                            origin = intent.book.origin,
+                            coverPath = intent.book.coverUrl,
+                            sharedCoverKey = null,
+                        )
+                    )
+                } else {
+                    conflictController.addToShelf(intent.book)
+                }
+            }
 
             SearchIntent.DismissBookshelfConflict -> conflictController.dismiss()
 

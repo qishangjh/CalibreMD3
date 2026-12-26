@@ -37,6 +37,27 @@ class CalibreSourceManager(
         mutex.withLock { initLocked() }
     }
 
+    /**
+     * 在指定来源上执行一段工作：当前活动来源复用已建好的运行时，其他来源临时创建、用完即关。
+     * 不改变当前选中项，供搜索与换源这类需要跨书库查询的场景使用。
+     */
+    suspend fun <T> withRuntime(sourceId: String, block: suspend (LibrarySourceRuntime) -> T): T? {
+        if (sourceId == _activeId.value) {
+            val runtime = activeRuntime() ?: return null
+            return block(runtime)
+        }
+        val config = mutex.withLock {
+            initLocked()
+            _sources.value.firstOrNull { it.id == sourceId }
+        } ?: return null
+        val runtime = factory.create(config)
+        return try {
+            block(runtime)
+        } finally {
+            runCatching { runtime.close() }
+        }
+    }
+
     /** 取得当前书库运行时；来源切换后首次调用时重建。 */
     suspend fun activeRuntime(): LibrarySourceRuntime? = mutex.withLock {
         initLocked()

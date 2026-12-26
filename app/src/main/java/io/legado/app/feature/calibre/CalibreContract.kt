@@ -12,6 +12,42 @@ data class CalibreFormatUi(
     val size: Long,
 )
 
+/** 该书在本地书架里的状态（每个格式一条独立书架记录）。 */
+@Stable
+data class CalibreShelfFormatUi(
+    val format: String,
+    val bookUrl: String,
+    val chapterTitle: String? = null,
+    val chapterIndex: Int = 0,
+    val totalChapters: Int = 0,
+    val lastReadTime: Long = 0L,
+)
+
+/** 详情页阅读记录（取最近阅读过的那个格式）。 */
+@Stable
+data class CalibreReadingUi(
+    val format: String,
+    val chapterTitle: String? = null,
+    val chapterIndex: Int = 0,
+    val totalChapters: Int = 0,
+    val lastReadTime: Long = 0L,
+) {
+    val percent: Int
+        get() = if (totalChapters > 0) ((chapterIndex + 1) * 100 / totalChapters).coerceIn(0, 100) else 0
+    val started: Boolean
+        get() = chapterIndex > 0 || !chapterTitle.isNullOrBlank()
+}
+
+/** 换源候选：来自 legado 网络书源，不含 Calibre 书库。 */
+@Stable
+data class CalibreSwitchCandidateUi(
+    val name: String,
+    val author: String,
+    val bookUrl: String,
+    val origin: String,
+    val originName: String,
+)
+
 @Stable
 data class CalibreBookUiItem(
     val id: Long,
@@ -89,6 +125,16 @@ data class CalibreUiState(
     /** 当前排序；默认按加入时间倒序（CaliMob 口径）。 */
     val sort: LibSort = LibSort.TIMESTAMP,
     val descending: Boolean = true,
+    /** 当前详情页的书（不依赖列表是否加载到这一页）。 */
+    val detailBook: CalibreBookUiItem? = null,
+    /** 当前书在本地书架里的格式记录。 */
+    val shelfFormats: ImmutableList<CalibreShelfFormatUi> = persistentListOf(),
+    /** 当前书的阅读记录（最近阅读过的格式）。 */
+    val detailReading: CalibreReadingUi? = null,
+    /** 换源：在 legado 书源中搜到的候选。 */
+    val sourceCandidates: ImmutableList<CalibreSwitchCandidateUi> = persistentListOf(),
+    val sourceSearching: Boolean = false,
+    val sourceSearched: Boolean = false,
 )
 
 sealed interface CalibreIntent {
@@ -105,6 +151,12 @@ sealed interface CalibreIntent {
     data object LoadMore : CalibreIntent
     data object DismissMessage : CalibreIntent
     data class OpenBookSheet(val bookId: Long) : CalibreIntent
+    data class OpenBookById(val bookId: Long) : CalibreIntent
+    data class AddToShelf(val bookId: Long, val format: String?) : CalibreIntent
+    data class OpenShelfBook(val bookId: Long, val format: String?) : CalibreIntent
+    data class RemoveFromShelf(val bookId: Long, val format: String) : CalibreIntent
+    data class FindSource(val bookId: Long) : CalibreIntent
+    data object ClearSourceSearch : CalibreIntent
     data object DismissBookSheet : CalibreIntent
     data class SelectSheetFormat(val format: String) : CalibreIntent
     data class DownloadAndRead(val bookId: Long, val format: String?) : CalibreIntent

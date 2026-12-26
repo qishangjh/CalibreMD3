@@ -4292,8 +4292,6 @@
     <string name="library_switcher_title">切换书库</string>
     <string name="library_builtin_explore_sub">书源探索 · 分类发现</string>
     <string name="library_add_calibre">添加 Calibre 书库</string>
-    <string name="library_readonly">只读</string>
-    <string name="library_readonly_notice">只读：仅读元数据与格式文件，不写回 metadata.db</string>
     <string name="library_switch_or_add">切换或添加书库</string>
 
 </resources>

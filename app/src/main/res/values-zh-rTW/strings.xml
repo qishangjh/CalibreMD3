@@ -3394,8 +3394,6 @@
     <string name="library_switcher_title">切換書庫</string>
     <string name="library_builtin_explore_sub">書源探索 · 分類發現</string>
     <string name="library_add_calibre">新增 Calibre 書庫</string>
-    <string name="library_readonly">唯讀</string>
-    <string name="library_readonly_notice">唯讀：僅讀取中繼資料與格式檔案，不寫回 metadata.db</string>
     <string name="library_switch_or_add">切換或新增書庫</string>
 
 </resources>

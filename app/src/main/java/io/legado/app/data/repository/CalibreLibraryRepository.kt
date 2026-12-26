@@ -41,6 +41,8 @@ class CalibreLibraryRepository(
 
     override suspend fun findBook(bookId: Long): CalibreBook? = reader?.findBook(bookId)
 
+    override suspend fun isReady(): Boolean = reader != null
+
     /** 书目录下的 cover.jpg（只读）；超过 8 MB 或失败按无封面处理。 */
     override suspend fun cover(bookId: Long): ByteArray? {
         val book = reader?.findBook(bookId) ?: return null

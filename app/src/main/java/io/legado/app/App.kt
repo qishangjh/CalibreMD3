@@ -50,6 +50,7 @@ import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.help.AppFreezeMonitor
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.CrashHandler
+import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.help.DefaultData
 import io.legado.app.help.DispatchersMonitor
 import io.legado.app.help.LifecycleHelp
@@ -241,6 +242,7 @@ class App : Application(), SingletonImageLoader.Factory {
                 appDb.searchBookDao.clearExpired(clearTime)
             }
             RuleBigDataHelp.clearInvalid()
+            CalibreSearchSource.ensureSeeded()
             BookHelp.clearInvalidCache()
             Backup.clearCache()
             get<ReadStyleGateway>().clearUnusedBackgrounds()

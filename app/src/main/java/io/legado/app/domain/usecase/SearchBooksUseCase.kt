@@ -4,7 +4,9 @@ import io.legado.app.constant.AppLog
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
+import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.domain.gateway.BookSearchGateway
+import io.legado.app.domain.gateway.CalibreBookSearchProvider
 import io.legado.app.domain.model.BookSearchScope
 import io.legado.app.domain.model.MatchMode
 import io.legado.app.exception.NoStackTraceException
@@ -71,6 +73,7 @@ class BookSearchControl {
 
 class SearchBooksUseCase(
     private val gateway: BookSearchGateway,
+    private val calibreSearch: CalibreBookSearchProvider,
 ) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -182,6 +185,11 @@ class SearchBooksUseCase(
     ): SourceSearchResult {
         return try {
             val source = searchableSource.source
+            if (source.bookSourceUrl == CalibreSearchSource.URL) {
+                if (page > 1) return SourceSearchResult.Found(emptyList())
+                val books = withTimeout(30000L) { calibreSearch.search(keyword) }
+                return SourceSearchResult.Found(books, supportsNextPage = false)
+            }
             val supportsSearchPage = source.supportsSearchPage()
             if (page > 1 && !supportsSearchPage) {
                 return SourceSearchResult.Found(emptyList())

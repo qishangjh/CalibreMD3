@@ -71,6 +71,9 @@ data class MainRouteRssSourceDebug(val sourceUrl: String? = null) : MainRoute
 data object MainRouteCalibre : MainRoute
 
 @Serializable
+data class MainRouteCalibreBook(val sourceId: String, val bookId: Long) : MainRoute
+
+@Serializable
 data object MainRouteSettings : MainRoute
 
 @Serializable

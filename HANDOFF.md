@@ -209,3 +209,12 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 详情页标签改为 `AssistChip`，点击后按该标签筛选并关闭详情页。
 - 详情页视觉重写：统一顶栏（AppScaffold + GlassSmallTopAppBar）、封面卡片、元数据卡、分区标题与圆角版本卡片，保持只读。
 
+### 2026-12-26 15:26：统一详情页 + 书库接入搜索
+
+- 书架/书源书籍统一走 `UnifiedBookInfoScreen`（原 `BookInfoScreen` 保留未用），顶栏右上沿用 legado 的编辑/分享/更多；详情页内包含已在书架、阅读记录、换源（仅 legado 书源）、格式、标签（展示）、简介；移除所有只读徽标与只读介绍。
+- Calibre 远端书详情同构，新增加入书架 / 已在书架状态（按格式记录）、阅读记录卡、换源（搜 legado 书源候选）、格式弹层；`MainRouteCalibreBook` 供搜索结果直达。
+- 书架映射改为 (sourceId, bookId, format) → bookUrl，读写封装在 `CalibreShelfRepository`。
+- 搜索内置书源「书库」：遍历全部已添加书库，originName 标 `书库 · 来源名`；搜索界面点击书库结果进 Calibre 详情，书库结果不直接加书架。
+- 编译备注：Compose 编译器需要更大堆（`-Dorg.gradle.jvmargs="-Xmx5500m ..."`），3500m 会 OOM。
+- `tools/jvm-verify` 77 例通过；`:app:assembleAppCoreDebug` 通过，重签 v1+v2+v3。
+

@@ -141,7 +141,7 @@ private fun AddSourcePickerPage(onOpen: (AddLibraryPage) -> Unit) {
             Text("选择添加方式", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "连接你的 Calibre 书库（只读）",
+                "连接你的 Calibre 书库",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -166,7 +166,7 @@ private fun AddSourcePickerPage(onOpen: (AddLibraryPage) -> Unit) {
         item {
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
             Text(
-                "只读：仅读取元数据与格式文件，不写回 metadata.db。",
+                "支持 OneDrive、WebDAV / Nextcloud、Calibre 服务器与 OPDS。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp),

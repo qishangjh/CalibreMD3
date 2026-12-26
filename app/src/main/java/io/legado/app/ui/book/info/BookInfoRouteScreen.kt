@@ -266,7 +266,7 @@ fun BookInfoRouteScreen(
     // 页面里的封面只上报终点位置，并在形变期间让位给飞行封面。
     // 详情页是普通 nav3 目的地：封面飞行交给共享元素，两端 key 由路由统一携带
     // （`route.sharedCoverKey` 就是源卡片登记的那一个），页面自身不再接管返回。
-    BookInfoScreen(
+    UnifiedBookInfoScreen(
         state = uiState,
         groups = viewModel.allGroups
             .collectAsStateWithLifecycle(persistentListOf<BookGroup>()).value,

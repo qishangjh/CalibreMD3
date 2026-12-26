@@ -53,7 +53,9 @@ import io.legado.app.model.Download
 import io.legado.app.model.ReadAloudSessionStore
 import io.legado.app.model.ReadBook
 import io.legado.app.feature.about.ThirdPartyLicensesScreen
+import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.feature.calibre.CalibreRoute
+import io.legado.app.feature.calibre.CalibreSwitchCandidateUi
 import io.legado.app.model.SourceCallBack
 import io.legado.app.service.AudioPlayService
 import io.legado.app.ui.about.AboutEffect
@@ -701,6 +703,27 @@ fun MainActivity.mainEntryProvider(
         CalibreRoute(
             onBack = onNavigateBack,
             onOpenBook = { bookUrl -> onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl)) },
+        )
+    }
+
+    entry<MainRouteCalibreBook> { route ->
+        CalibreRoute(
+            onBack = onNavigateBack,
+            onOpenBook = { bookUrl -> onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl)) },
+            requestedSourceId = route.sourceId,
+            autoOpenBookId = route.bookId,
+            finishOnDetailDismiss = true,
+            onOpenLegadoBook = { candidate: CalibreSwitchCandidateUi ->
+                onNavigateToRoute(
+                    MainRouteBookInfo(
+                        name = candidate.name,
+                        author = candidate.author,
+                        bookUrl = candidate.bookUrl,
+                        origin = candidate.origin,
+                        coverPath = null,
+                    )
+                )
+            },
         )
     }
 
@@ -1358,16 +1381,21 @@ fun MainActivity.mainEntryProvider(
                 onNavigateBack()
             },
             onOpenBookInfo = { name, author, bookUrl, origin, coverPath, sharedCoverKey ->
-                onNavigateToRoute(
-                    MainRouteBookInfo(
-                        name = name,
-                        author = author,
-                        bookUrl = bookUrl,
-                        origin = origin,
-                        coverPath = coverPath,
-                        sharedCoverKey = sharedCoverKey
+                val calibre = CalibreSearchSource.parseBookUrl(bookUrl)
+                if (calibre != null) {
+                    onNavigateToRoute(MainRouteCalibreBook(calibre.first, calibre.second))
+                } else {
+                    onNavigateToRoute(
+                        MainRouteBookInfo(
+                            name = name,
+                            author = author,
+                            bookUrl = bookUrl,
+                            origin = origin,
+                            coverPath = coverPath,
+                            sharedCoverKey = sharedCoverKey
+                        )
                     )
-                )
+                }
             },
             onOpenSourceManage = {
                 onNavigateToRoute(MainRouteBookSourceManage())

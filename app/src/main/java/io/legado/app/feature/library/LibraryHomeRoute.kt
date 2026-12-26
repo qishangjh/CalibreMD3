@@ -58,6 +58,7 @@ fun LibraryHomeRoute(
     onOpenSearch: (String) -> Unit,
     onBookClick: (SearchBook, String?) -> Unit,
     onOpenBook: (String) -> Unit,
+    onOpenLegadoBook: (io.legado.app.feature.calibre.CalibreSwitchCandidateUi) -> Unit = {},
     viewModel: LibraryHomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -80,6 +81,7 @@ fun LibraryHomeRoute(
             onTitleClick = openSwitcher,
             requestedSourceId = selectedCalibreId,
             headerTitle = currentTitle,
+            onOpenLegadoBook = onOpenLegadoBook,
         )
     } else {
         ExploreMainRoute(
@@ -185,11 +187,6 @@ private fun LibrarySwitcherSheet(
                         }
                     }
                     if (item.isCalibre) {
-                        Text(
-                            text = stringResource(R.string.library_readonly),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         TextButton(onClick = { onRemoveRequest(item) }) { Text("删除") }
                     }
                 }
@@ -203,12 +200,6 @@ private fun LibrarySwitcherSheet(
             ) {
                 Text("＋ " + stringResource(R.string.library_add_calibre))
             }
-            Text(
-                text = stringResource(R.string.library_readonly_notice),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
         }
     }
 }

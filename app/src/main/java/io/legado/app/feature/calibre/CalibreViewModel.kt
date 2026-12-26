@@ -3,18 +3,26 @@ package io.legado.app.feature.calibre
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.legado.app.data.repository.CalibreShelfRepository
 import io.legado.app.data.repository.CalibreSourceManager
 import io.legado.app.data.source.calibre.CalibreBookLauncher
+import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.data.source.calibre.LibrarySourceException
 import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
 import io.legado.app.data.source.calibre.OneDriveAuthorizer
 import io.legado.app.data.source.calibre.SourceAuthRequiredException
+import io.legado.app.domain.model.BookSearchScope
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.LibFacets
 import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibSort
 import io.legado.app.domain.model.LibrarySourceConfig
 import io.legado.app.domain.model.LibrarySourceType
+import io.legado.app.domain.model.MatchMode
+import io.legado.app.domain.usecase.BookSearchControl
+import io.legado.app.domain.usecase.BookSearchRequest
+import io.legado.app.domain.usecase.SearchBooksUseCase
+import io.legado.app.domain.usecase.SearchRunEvent
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -37,6 +45,8 @@ class CalibreViewModel(
     private val sources: CalibreSourceManager,
     private val authorizer: OneDriveAuthorizer,
     private val covers: CalibreCoverLoader,
+    private val shelfRepository: CalibreShelfRepository,
+    private val searchBooks: SearchBooksUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CalibreUiState())
@@ -101,9 +111,29 @@ class CalibreViewModel(
             CalibreIntent.LoadMore -> loadMore()
             CalibreIntent.DismissMessage -> _uiState.update { it.copy(syncMessage = null, errorMessage = null) }
             is CalibreIntent.OpenBookSheet -> openBookSheet(intent.bookId)
-            CalibreIntent.DismissBookSheet -> _uiState.update { it.copy(sheetBookId = null, sheetFormat = null) }
+            is CalibreIntent.OpenBookById -> openBookById(intent.bookId)
+            CalibreIntent.DismissBookSheet -> _uiState.update {
+                it.copy(
+                    sheetBookId = null,
+                    sheetFormat = null,
+                    detailBook = null,
+                    shelfFormats = persistentListOf(),
+                    detailReading = null,
+                    sourceCandidates = persistentListOf(),
+                    sourceSearching = false,
+                    sourceSearched = false,
+                    errorMessage = null,
+                )
+            }
             is CalibreIntent.SelectSheetFormat -> _uiState.update { it.copy(sheetFormat = intent.format) }
             is CalibreIntent.DownloadAndRead -> downloadAndRead(intent.bookId, intent.format)
+            is CalibreIntent.AddToShelf -> addToShelf(intent.bookId, intent.format)
+            is CalibreIntent.OpenShelfBook -> openShelfBook(intent.bookId, intent.format)
+            is CalibreIntent.RemoveFromShelf -> removeFromShelf(intent.bookId, intent.format)
+            is CalibreIntent.FindSource -> findSource(intent.bookId)
+            CalibreIntent.ClearSourceSearch -> _uiState.update {
+                it.copy(sourceCandidates = persistentListOf(), sourceSearching = false, sourceSearched = false)
+            }
             is CalibreIntent.SelectSource -> selectSource(intent.id)
             CalibreIntent.ToggleViewMode -> _uiState.update { it.copy(listMode = !it.listMode) }
             is CalibreIntent.AddWebDavSource -> addWebDav(intent)
@@ -313,13 +343,60 @@ class CalibreViewModel(
     }
 
     private fun openBookSheet(bookId: Long) {
-        val book = _uiState.value.books.firstOrNull { it.id == bookId } ?: return
+        val state = _uiState.value
+        val book = state.books.firstOrNull { it.id == bookId }
+            ?: state.detailBook?.takeIf { it.id == bookId }
+            ?: return
         _uiState.update {
             it.copy(
                 sheetBookId = bookId,
                 sheetFormat = defaultFormatFor(book),
+                detailBook = book,
+                shelfFormats = persistentListOf(),
+                detailReading = null,
+                sourceCandidates = persistentListOf(),
+                sourceSearching = false,
+                sourceSearched = false,
                 errorMessage = null,
             )
+        }
+        refreshDetailShelf(bookId)
+    }
+
+    /** 从搜索结果等入口按 id 打开详情：当前列表没加载到这本书时从网关补取。 */
+    private fun openBookById(bookId: Long) {
+        val state = _uiState.value
+        val cached = state.books.firstOrNull { it.id == bookId } ?: state.detailBook?.takeIf { it.id == bookId }
+        if (cached != null) {
+            openBookSheet(bookId)
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
+            try {
+                val ui = withContext(Dispatchers.IO) {
+                    val runtime = sources.activeRuntime() ?: throw IllegalStateException("尚未选择书库")
+                    val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException("书籍不存在，请刷新书库")
+                    toUiItem(book)
+                }
+                _uiState.update {
+                    it.copy(
+                        loadingBookId = null,
+                        sheetBookId = bookId,
+                        sheetFormat = defaultFormatFor(ui),
+                        detailBook = ui,
+                        shelfFormats = persistentListOf(),
+                        detailReading = null,
+                        errorMessage = null,
+                    )
+                }
+                refreshDetailShelf(bookId)
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(loadingBookId = null) }
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(loadingBookId = null, errorMessage = e.localizedMessage ?: "无法打开书籍") }
+            }
         }
     }
 
@@ -334,38 +411,192 @@ class CalibreViewModel(
         } ?: book.formatDetails.firstOrNull()?.format
     }
 
-    private fun downloadAndRead(bookId: Long, format: String?) {
+    private fun resolveFormat(bookId: Long, format: String?): String? {
         val chosen = format?.takeIf { it.isNotBlank() }
-            ?: _uiState.value.books.firstOrNull { it.id == bookId }?.let { defaultFormatFor(it) }
+            ?: (_uiState.value.detailBook ?: _uiState.value.books.firstOrNull { it.id == bookId })
+                ?.let { defaultFormatFor(it) }
         if (chosen != null) preferredFormats[bookId] = chosen
+        return chosen
+    }
+
+    /** 读取该书在本地书架的记录与阅读进度。 */
+    private fun refreshDetailShelf(bookId: Long) {
+        viewModelScope.launch {
+            val sourceId = sources.activeId.value ?: return@launch
+            val entries = shelfRepository.entries(sourceId, bookId).map { entry ->
+                CalibreShelfFormatUi(
+                    format = entry.format,
+                    bookUrl = entry.bookUrl,
+                    chapterTitle = entry.chapterTitle,
+                    chapterIndex = entry.chapterIndex,
+                    totalChapters = entry.totalChapters,
+                    lastReadTime = entry.lastReadTime,
+                )
+            }
+            val readingEntry = entries
+                .filter { it.chapterIndex > 0 || !it.chapterTitle.isNullOrBlank() }
+                .maxByOrNull { it.lastReadTime }
+            val reading = readingEntry?.let {
+                CalibreReadingUi(
+                    format = it.format,
+                    chapterTitle = it.chapterTitle,
+                    chapterIndex = it.chapterIndex,
+                    totalChapters = it.totalChapters,
+                    lastReadTime = it.lastReadTime,
+                )
+            }
+            if (_uiState.value.sheetBookId == bookId) {
+                _uiState.update {
+                    it.copy(
+                        shelfFormats = entries.sortedBy { entry -> entry.format }.toImmutableList(),
+                        detailReading = reading,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun prepareBook(bookId: Long, format: String?): Pair<String, String> {
+        val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+        return withContext(Dispatchers.IO) {
+            val sourceId = sources.activeId.value ?: throw IllegalStateException("尚未选择书库")
+            val runtime = sources.activeRuntime() ?: throw IllegalStateException("尚未选择书库")
+            val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException("书籍不存在，请刷新书库")
+            sourceId to runtime.launcher.prepare(book, chosen)
+        }
+    }
+
+    private fun handleBookFailure(e: Exception, prefix: String) {
+        when (e) {
+            is OneDriveAuthRequiredException -> {
+                _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
+                beginOneDriveAuth()
+            }
+            is SourceAuthRequiredException -> {
+                _uiState.update { it.copy(loadingBookId = null, errorMessage = "认证失败，请检查来源的账号和密码") }
+            }
+            is LibrarySourceException -> {
+                _uiState.update {
+                    it.copy(loadingBookId = null, errorMessage = "$prefix：${e.localizedMessage ?: "下载失败"}")
+                }
+            }
+            else -> {
+                _uiState.update {
+                    it.copy(loadingBookId = null, errorMessage = "$prefix：${e.localizedMessage ?: "下载或导入失败"}")
+                }
+            }
+        }
+    }
+
+    private fun downloadAndRead(bookId: Long, format: String?) {
         viewModelScope.launch {
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
-                val bookUrl = withContext(Dispatchers.IO) {
-                    val runtime = sources.activeRuntime()
-                        ?: throw IllegalStateException("尚未选择书库")
-                    val book = runtime.gateway.findBook(bookId)
-                        ?: throw IllegalStateException("书籍不存在，请刷新书库")
-                    runtime.launcher.prepare(book, chosen)
+                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+                val (sourceId, bookUrl) = prepareBook(bookId, chosen)
+                shelfRepository.saveLink(sourceId, bookId, chosen, bookUrl)
+                _uiState.update {
+                    it.copy(
+                        loadingBookId = null,
+                        sheetBookId = null,
+                        sheetFormat = null,
+                        detailBook = null,
+                        shelfFormats = persistentListOf(),
+                        detailReading = null,
+                    )
                 }
-                _uiState.update { it.copy(loadingBookId = null, sheetBookId = null, sheetFormat = null) }
                 _effects.tryEmit(CalibreEffect.OpenReader(bookUrl))
             } catch (e: CancellationException) {
                 _uiState.update { it.copy(loadingBookId = null) }
                 throw e
-            } catch (e: OneDriveAuthRequiredException) {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
-                beginOneDriveAuth()
-            } catch (e: SourceAuthRequiredException) {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = "认证失败，请检查来源的账号和密码") }
-            } catch (e: LibrarySourceException) {
-                _uiState.update {
-                    it.copy(loadingBookId = null, errorMessage = "无法打开书籍：${e.localizedMessage ?: "下载失败"}")
-                }
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(loadingBookId = null, errorMessage = "无法打开书籍：${e.localizedMessage ?: "下载或导入失败"}")
+                handleBookFailure(e, "无法打开书籍")
+            }
+        }
+    }
+
+    /** 只下载并加入本地书架，不自动打开阅读器。 */
+    private fun addToShelf(bookId: Long, format: String?) {
+        if (_uiState.value.loadingBookId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
+            try {
+                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+                val (sourceId, bookUrl) = prepareBook(bookId, chosen)
+                shelfRepository.saveLink(sourceId, bookId, chosen, bookUrl)
+                _uiState.update { it.copy(loadingBookId = null) }
+                refreshDetailShelf(bookId)
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(loadingBookId = null) }
+                throw e
+            } catch (e: Exception) {
+                handleBookFailure(e, "加入书架失败")
+            }
+        }
+    }
+
+    private fun openShelfBook(bookId: Long, format: String?) {
+        val chosen = format?.takeIf { it.isNotBlank() } ?: resolveFormat(bookId, null)
+        val entry = _uiState.value.shelfFormats.firstOrNull { it.format.equals(chosen, ignoreCase = true) }
+        if (entry != null) {
+            _effects.tryEmit(CalibreEffect.OpenReader(entry.bookUrl))
+        } else {
+            downloadAndRead(bookId, chosen)
+        }
+    }
+
+    private fun removeFromShelf(bookId: Long, format: String) {
+        viewModelScope.launch {
+            val sourceId = sources.activeId.value ?: return@launch
+            shelfRepository.remove(sourceId, bookId, format)
+            refreshDetailShelf(bookId)
+        }
+    }
+
+    /** 换源：仅在 legado 网络书源中按书名搜索候选。 */
+    private fun findSource(bookId: Long) {
+        val book = _uiState.value.detailBook ?: _uiState.value.books.firstOrNull { it.id == bookId } ?: return
+        if (_uiState.value.sourceSearching) return
+        val keyword = book.title.trim()
+        if (keyword.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(sourceCandidates = persistentListOf(), sourceSearching = true, sourceSearched = false)
+            }
+            val candidates = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = mutableListOf<CalibreSwitchCandidateUi>()
+                    val request = BookSearchRequest(
+                        keyword = keyword,
+                        page = 1,
+                        scope = BookSearchScope(""),
+                        matchMode = MatchMode.DEFAULT,
+                        concurrency = 6,
+                    )
+                    searchBooks.execute(request, BookSearchControl()).collect { event ->
+                        if (event is SearchRunEvent.Progress) {
+                            event.upsertBooks.forEach { sb ->
+                                if (sb.origin != CalibreSearchSource.URL && sb.origin.isNotBlank()) {
+                                    out += CalibreSwitchCandidateUi(
+                                        name = sb.name,
+                                        author = sb.author,
+                                        bookUrl = sb.bookUrl,
+                                        origin = sb.origin,
+                                        originName = sb.originName.ifBlank { sb.origin },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    out.distinctBy { it.bookUrl }.take(30)
                 }
+            }.getOrElse { emptyList() }
+            _uiState.update {
+                it.copy(
+                    sourceCandidates = candidates.toImmutableList(),
+                    sourceSearching = false,
+                    sourceSearched = true,
+                )
             }
         }
     }

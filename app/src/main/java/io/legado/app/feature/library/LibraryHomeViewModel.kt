@@ -98,7 +98,7 @@ class LibraryHomeViewModel(
         }.toImmutableList()
 
     private fun locationOf(config: LibrarySourceConfig): String =
-        config.rootPath.takeIf { it.isNotBlank() } ?: config.baseUrl.ifBlank { "只读" }
+        config.rootPath.takeIf { it.isNotBlank() } ?: config.baseUrl
 
     private fun typeLabel(type: LibrarySourceType): String = when (type) {
         LibrarySourceType.ONEDRIVE -> "OneDrive"

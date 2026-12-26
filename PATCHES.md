@@ -175,3 +175,19 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `feature/calibre/CalibreScreen.kt` | 筛选 chip 改读 ViewModel 状态；新增 `SortMenu`（加入时间 / 书名 / 作者 / 系列 / 评分 / 文件大小）；详情页回调 `onTagClick` 触发筛选并关闭详情 |
 | `feature/calibre/CalibreBookDetail.kt` | 界面重写：`AppScaffold` + `GlassSmallTopAppBar`（统一顶栏）、封面卡片带阴影、元数据卡、`AssistChip` 标签（可点击）、分区标题、圆角版本卡片、底部按钮栏（含 `tonalElevation` 与只读说明） |
 
+## M6 · 全应用统一书籍详情 UI、书库接入搜索（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `feature/book/info/UnifiedBookInfoScreen.kt`（新增） | 统一详情页：封面/标题/作者/来源 → 快捷动作（已在书架 / 阅读记录 / 换源 / 格式）→ 阅读记录卡 → 元数据卡 → 标签 → 简介 → 底部「阅读/继续阅读」；顶栏右上保持 legado 原动作（编辑/分享/更多），不再显示只读徽标；复用 `BookInfoViewModel` 的 intent 与 ChangeSourceSheet / ShelfDeleteSheet / ReadRecordSheet / 冲突与私密弹层 |
+| `ui/book/info/BookInfoRouteScreen.kt` | 渲染从 `BookInfoScreen` 切到 `UnifiedBookInfoScreen`（书架书、书源书、搜索候选共用） |
+| `feature/calibre/CalibreBookDetail.kt` | 改为同一套布局：快捷动作行（加入书架/已在书架、阅读记录、换源、格式）、阅读记录卡、去掉只读徽标与只读说明；主按钮按格式书架状态显示「继续阅读 / 下载并阅读」 |
+| `feature/calibre/CalibreContract.kt`、`CalibreViewModel.kt` | 新增 `CalibreShelfFormatUi/CalibreReadingUi/CalibreSwitchCandidateUi`；详情状态（detailBook/shelfFormats/detailReading/sourceCandidates）；intent：OpenBookById / AddToShelf / OpenShelfBook / RemoveFromShelf / FindSource；换源仅搜 legado 书源并排除 `calibre://` 条目 |
+| `data/source/calibre/CalibreShelfLinkStore.kt`、`data/repository/CalibreShelfRepository.kt`（新增） | 书架映射改为 `(来源, 书, 格式) → bookUrl`；仓库封装 Book 读取 / 移除，ViewModel 不直连 DAO（通过 `verifyConfigArchitecture` 护栏） |
+| `data/source/calibre/CalibreSearchSource.kt`、`domain/gateway/CalibreBookSearchProvider.kt`、`data/repository/CalibreBookSearchProviderImpl.kt`（新增） | 内置书源「书库」（`calibre://library`），`App.onCreate` 播种；搜索遍历全部已添加书库，结果 `originName = 书库 · 来源名`，bookUrl 为 `calibre://<sourceId>/<bookId>` |
+| `data/repository/CalibreSourceManager.kt` | 新增 `withRuntime(sourceId)`：活动来源复用运行时，其他来源临时创建用完即关 |
+| `domain/usecase/SearchBooksUseCase.kt`、`ui/book/search/SearchViewModel.kt` | 拦截内置书源；书库结果走搜索提供方；对书库结果点「加入书架」改为跳转详情 |
+| `ui/main/MainNavKey.kt`、`MainNavGraph.kt`、`MainScreen.kt`、`feature/library/LibraryHomeRoute.kt` | 新增 `MainRouteCalibreBook(sourceId, bookId)`；搜索结果点击书库条目进该路由（自动打开详情、关闭即返回）；换源候选跳 `MainRouteBookInfo` |
+| 只读文案清理 | 移除详情页/书库副标题/切换弹层/添加书库页的只读徽标与说明，以及 `library_readonly*` 字符串资源 |
+| `di/calibreModule.kt` | 绑定 `CalibreShelfRepository` |
+

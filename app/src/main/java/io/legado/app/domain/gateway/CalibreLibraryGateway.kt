@@ -10,4 +10,7 @@ interface CalibreLibraryGateway : MetadataProvider {
 
     /** 只读封面字节（cover.jpg / OPDS 封面链接）；无封面或读取失败返回 null。 */
     suspend fun cover(bookId: Long): ByteArray? = null
+
+    /** 元数据快照是否已加载（搜索前用于决定是否先 refresh）。 */
+    suspend fun isReady(): Boolean = true
 }

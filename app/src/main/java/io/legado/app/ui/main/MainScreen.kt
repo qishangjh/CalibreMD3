@@ -892,6 +892,16 @@ fun MainScreen(
                                     onOpenEdit = onNavigateToBookSourceEdit,
                                     onOpenSearch = onNavigateToScopedSearch,
                                     onOpenBook = onOpenCalibreBook,
+                                    onOpenLegadoBook = { candidate ->
+                                        onNavigateToBookInfo(
+                                            candidate.name,
+                                            candidate.author,
+                                            candidate.bookUrl,
+                                            candidate.origin,
+                                            null,
+                                            null,
+                                        )
+                                    },
                                 )
                             MainDestination.Rss -> RssRouteScreen(
                                 onOpenSort = { sourceUrl, sortUrl, key ->

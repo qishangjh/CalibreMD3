@@ -9,6 +9,9 @@ import io.legado.app.data.security.AndroidOneDriveTokenStore
 import io.legado.app.data.source.calibre.AndroidCalibreBookImporter
 import io.legado.app.data.source.calibre.AndroidCalibreQueryRunner
 import io.legado.app.data.source.calibre.CalibreBookImporter
+import io.legado.app.data.repository.CalibreBookSearchProviderImpl
+import io.legado.app.data.repository.CalibreShelfRepository
+import io.legado.app.data.source.calibre.CalibreShelfLinkStore
 import io.legado.app.data.source.calibre.DataStoreLibrarySelectionStore
 import io.legado.app.data.source.calibre.DataStoreLibrarySourceStore
 import io.legado.app.data.source.calibre.HttpTransport
@@ -23,6 +26,7 @@ import io.legado.app.data.source.calibre.OneDriveDefaults
 import io.legado.app.data.source.calibre.OneDriveTokenStore
 import io.legado.app.feature.calibre.CalibreCoverLoader
 import io.legado.app.feature.calibre.CalibreViewModel
+import io.legado.app.domain.gateway.CalibreBookSearchProvider
 import io.legado.app.feature.library.LibraryAddViewModel
 import io.legado.app.feature.library.LibraryHomeViewModel
 import org.koin.android.ext.koin.androidContext
@@ -39,6 +43,9 @@ val calibreModule = module {
     single<LibrarySourceStore> { DataStoreLibrarySourceStore(androidContext()) }
     single<LibrarySelectionStore> { DataStoreLibrarySelectionStore(androidContext()) }
     single { CalibreCoverLoader(java.io.File(androidContext().cacheDir, "calibre-covers")) }
+    single { CalibreShelfLinkStore(androidContext()) }
+    single { CalibreShelfRepository(get()) }
+    single<CalibreBookSearchProvider> { CalibreBookSearchProviderImpl(get()) }
     single<LibrarySecretStore> { AndroidLibrarySecretStore(androidContext()) }
 
     single {

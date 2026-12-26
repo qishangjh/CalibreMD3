@@ -107,6 +107,11 @@ fun CalibreRoute(
     onTitleClick: (() -> Unit)? = null,
     requestedSourceId: String? = null,
     headerTitle: String? = null,
+    /** 打开页面后自动按 id 打开某本书的详情（来自搜索结果的书库条目）。 */
+    autoOpenBookId: Long? = null,
+    /** 详情页关闭时直接返回上一页（搜索结果进详情场景），而不是只关弹层。 */
+    finishOnDetailDismiss: Boolean = false,
+    onOpenLegadoBook: (CalibreSwitchCandidateUi) -> Unit = {},
     viewModel: CalibreViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -136,6 +141,18 @@ fun CalibreRoute(
                 viewModel.onIntent(CalibreIntent.SelectSource(requestedSourceId))
             }
         }
+    }
+
+    // 来自搜索结果：等来源就绪后按 id 打开详情；只触发一次。
+    var autoOpened by rememberSaveable(autoOpenBookId) { mutableStateOf(false) }
+    LaunchedEffect(autoOpenBookId, state.sources, state.activeSourceId) {
+        val bookId = autoOpenBookId ?: return@LaunchedEffect
+        if (autoOpened) return@LaunchedEffect
+        val targetSource = requestedSourceId
+        val active = state.activeSourceId
+        if (targetSource != null && active != targetSource) return@LaunchedEffect
+        autoOpened = true
+        viewModel.onIntent(CalibreIntent.OpenBookById(bookId))
     }
 
     val content: @Composable (PaddingValues) -> Unit = { padding ->
@@ -353,7 +370,7 @@ fun CalibreRoute(
             MainPagerPageChromeEffect(
                 host = pagerTopBarHost,
                 pageIndex = mainPageIndex,
-                subtitle = "Calibre 书库 · 只读",
+                subtitle = "Calibre 书库",
                 title = headerTitle,
                 actions = {
                     TopBarActionButton(
@@ -370,7 +387,7 @@ fun CalibreRoute(
             Column(modifier = Modifier.fillMaxSize()) {
                 GlassMediumFlexibleTopAppBar(
                     title = (headerTitle?.ifBlank { null } ?: "书库") + if (onTitleClick != null) " ▾" else "",
-                    subtitle = "Calibre 书库 · 只读",
+                    subtitle = "Calibre 书库",
                     onTitleClick = onTitleClick,
                     actions = {
                         TopBarActionButton(
@@ -488,7 +505,8 @@ fun CalibreRoute(
         }
     }
 
-    val sheetBook = state.sheetBookId?.let { id -> state.books.firstOrNull { it.id == id } }
+    val sheetBook = state.detailBook
+        ?: state.sheetBookId?.let { id -> state.books.firstOrNull { it.id == id } }
     if (sheetBook != null) {
         CalibreBookDetailScreen(
             book = sheetBook,
@@ -496,16 +514,36 @@ fun CalibreRoute(
             loading = state.loadingBookId == sheetBook.id,
             errorMessage = state.errorMessage,
             sourceKey = state.activeSourceId.orEmpty(),
-            onBack = { viewModel.onIntent(CalibreIntent.DismissBookSheet) },
+            shelfFormats = state.shelfFormats,
+            detailReading = state.detailReading,
+            sourceCandidates = state.sourceCandidates,
+            sourceSearching = state.sourceSearching,
+            sourceSearched = state.sourceSearched,
+            onBack = {
+                viewModel.onIntent(CalibreIntent.DismissBookSheet)
+                if (finishOnDetailDismiss) onBack()
+            },
             onSelectFormat = { viewModel.onIntent(CalibreIntent.SelectSheetFormat(it)) },
             onDownloadAndRead = {
                 viewModel.onIntent(CalibreIntent.DownloadAndRead(sheetBook.id, state.sheetFormat))
             },
+            onAddToShelf = { format ->
+                viewModel.onIntent(CalibreIntent.AddToShelf(sheetBook.id, format))
+            },
+            onOpenShelf = { format ->
+                viewModel.onIntent(CalibreIntent.OpenShelfBook(sheetBook.id, format))
+            },
+            onRemoveFromShelf = { format ->
+                viewModel.onIntent(CalibreIntent.RemoveFromShelf(sheetBook.id, format))
+            },
+            onFindSource = { id -> viewModel.onIntent(CalibreIntent.FindSource(id)) },
+            onOpenLegadoBook = onOpenLegadoBook,
             onTagClick = { tag ->
                 viewModel.onIntent(
                     CalibreIntent.FilterChanged(state.query, state.selAuthor, state.selSeries, tag, state.selFormat),
                 )
                 viewModel.onIntent(CalibreIntent.DismissBookSheet)
+                if (finishOnDetailDismiss) onBack()
             },
             loadCover = { viewModel.loadCover(it) },
         )
