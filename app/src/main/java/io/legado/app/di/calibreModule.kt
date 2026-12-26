@@ -21,6 +21,7 @@ import io.legado.app.data.source.calibre.OneDriveAuthorizer
 import io.legado.app.data.source.calibre.OneDriveBlobStore
 import io.legado.app.data.source.calibre.OneDriveDefaults
 import io.legado.app.data.source.calibre.OneDriveTokenStore
+import io.legado.app.feature.calibre.CalibreCoverLoader
 import io.legado.app.feature.calibre.CalibreViewModel
 import io.legado.app.feature.library.LibraryAddViewModel
 import io.legado.app.feature.library.LibraryHomeViewModel
@@ -37,6 +38,7 @@ val calibreModule = module {
     single<HttpTransport> { OkHttpTransport() }
     single<LibrarySourceStore> { DataStoreLibrarySourceStore(androidContext()) }
     single<LibrarySelectionStore> { DataStoreLibrarySelectionStore(androidContext()) }
+    single { CalibreCoverLoader(java.io.File(androidContext().cacheDir, "calibre-covers")) }
     single<LibrarySecretStore> { AndroidLibrarySecretStore(androidContext()) }
 
     single {

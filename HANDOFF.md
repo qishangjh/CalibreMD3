@@ -195,3 +195,11 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 主题风格下拉只剩 Material Design（+ Coui 若可用）；旧 oxygen/miuix/mochi 配置回退 Material。
 - 构建前若 KSP 增量缓存报 JsonDecodingException，删除 `app/build/kspCaches` 与 `app/build/generated/ksp` 后重跑。
 
+### 2026-12-26 14:10：封面 + 详情页 + 列表视图
+
+- 封面链路：`CalibreLibraryGateway.cover(bookId)`（仓库读 `cover.jpg`，OPDS 走 `client.open(coverHref)`）→ `CalibreCoverLoader`（内存 LRU 48 + 磁盘缓存，按 `sourceId/bookId` 隔离）→ 网格/列表/详情页 `produceState` 加载，失败回退书名首字。
+- 书籍详情页 `CalibreBookDetail.kt` 替换旧格式弹层（全屏 Dialog）。
+- 书库页面支持网格/列表切换（`CalibreUiState.listMode`，`ToggleViewMode`）。
+- 列表底部 contentPadding 改为 `120.dp.coerceAtLeast(LocalBottomOverlayPadding + 24.dp)`，修复「加载更多」被底栏遮挡。
+- `tools/jvm-verify` 77 例通过；`:app:assembleAppCoreDebug`（full-access）通过并重签 v1+v2+v3。
+

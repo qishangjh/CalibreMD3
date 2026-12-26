@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -127,6 +128,22 @@ class CalibreLibraryRepositoryTest {
             assertEquals(0, failed.bookCount)
             assertTrue(repo.books(LibFilter()).books.isEmpty())
             assertEquals(null, repo.findBook(1))
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `cover returns bytes only for books with has_cover`() = runBlocking {
+        val blobs = FixtureBlobStore(sampleRoot)
+        val repo = createRepository(blobs)
+        try {
+            assertTrue(repo.refresh().updated)
+            val bytes = repo.cover(1)
+            assertNotNull(bytes)
+            assertTrue(bytes!!.isNotEmpty())
+            assertNull(repo.cover(4))
+            assertNull(repo.cover(9999))
         } finally {
             repo.close()
         }

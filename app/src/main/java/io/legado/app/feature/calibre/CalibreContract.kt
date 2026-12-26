@@ -24,6 +24,9 @@ data class CalibreBookUiItem(
     val coverPath: String?,
     val intro: String = "",
     val publisher: String? = null,
+    val languages: ImmutableList<String> = persistentListOf(),
+    val year: String? = null,
+    val tagList: ImmutableList<String> = persistentListOf(),
     val formats: ImmutableList<String>,
     val formatDetails: ImmutableList<CalibreFormatUi> = persistentListOf(),
 )
@@ -67,12 +70,16 @@ data class CalibreUiState(
     val syncMessage: String? = null,
     val sources: ImmutableList<LibrarySourceUi> = persistentListOf(),
     val activeSourceName: String? = null,
+    /** 当前活动来源 id，用于封面缓存键与刷新。 */
+    val activeSourceId: String? = null,
     val oneDriveAuthorized: Boolean = false,
     val auth: OneDriveAuthUi? = null,
     /** 打开格式弹层的书籍 id；null 表示弹层关闭。 */
     val sheetBookId: Long? = null,
     /** 格式弹层里当前选中的格式（仅本地偏好）。 */
     val sheetFormat: String? = null,
+    /** 书库列表展示方式：false 网格 / true 列表。 */
+    val listMode: Boolean = false,
 )
 
 sealed interface CalibreIntent {
@@ -93,6 +100,7 @@ sealed interface CalibreIntent {
     data class SelectSheetFormat(val format: String) : CalibreIntent
     data class DownloadAndRead(val bookId: Long, val format: String?) : CalibreIntent
     data class SelectSource(val id: String) : CalibreIntent
+    data object ToggleViewMode : CalibreIntent
     data class AddWebDavSource(
         val name: String,
         val baseUrl: String,

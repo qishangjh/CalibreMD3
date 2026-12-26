@@ -336,4 +336,19 @@ class OpdsLibraryGatewayTest {
         }
         return out.toByteArray()
     }
+
+    @Test
+    fun `cover follows entry cover href and returns null when missing`() = runBlocking {
+        val server = OpdsTestServer().also { it.start() }
+        try {
+            val gateway = OpdsLibraryGateway(client(server), server.baseUrl + "/opds")
+            gateway.refresh()
+            val santi = gateway.bookByTitle("三体")
+            val expected = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+            assertArrayEquals(expected, gateway.cover(santi.id))
+            assertNull(gateway.cover(-1))
+        } finally {
+            server.close()
+        }
+    }
 }

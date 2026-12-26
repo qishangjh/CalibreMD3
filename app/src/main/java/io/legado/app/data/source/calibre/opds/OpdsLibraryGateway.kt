@@ -10,6 +10,7 @@ import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibPage
 import io.legado.app.domain.model.LibSort
 import kotlinx.coroutines.CancellationException
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
 /**
@@ -76,6 +77,33 @@ class OpdsLibraryGateway(
 
     override suspend fun findBook(bookId: Long): CalibreBook? =
         snapshot?.books?.firstOrNull { it.id == bookId }
+
+    /** OPDS 封面链接（coverHref 为绝对/相对 href，由 client.resolve 处理）；只读。 */
+    override suspend fun cover(bookId: Long): ByteArray? {
+        val href = snapshot?.books?.firstOrNull { it.id == bookId }?.coverPath ?: return null
+        return try {
+            val source = client.open(href, null)
+            try {
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = source.read(buffer, 0, buffer.size)
+                    if (read < 0) break
+                    if (read > 0) {
+                        out.write(buffer, 0, read)
+                        if (out.size() > MAX_COVER_BYTES) return null
+                    }
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            } finally {
+                source.close()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     // ---- 抓取 ----
 
@@ -271,6 +299,7 @@ class OpdsLibraryGateway(
     companion object {
         const val DEFAULT_MAX_PAGES = 200
         const val DEFAULT_MAX_ENTRIES = 20_000
+        private const val MAX_COVER_BYTES = 8 * 1024 * 1024
         private const val MAX_FALLBACK_FEEDS = 8
         private const val FALLBACK_NEXT_PAGES = 3
         private const val STRONG_NAV = 70

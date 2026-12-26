@@ -7,4 +7,7 @@ import io.legado.app.domain.model.CalibreSyncResult
 interface CalibreLibraryGateway : MetadataProvider {
     suspend fun refresh(): CalibreSyncResult
     suspend fun findBook(bookId: Long): CalibreBook?
+
+    /** 只读封面字节（cover.jpg / OPDS 封面链接）；无封面或读取失败返回 null。 */
+    suspend fun cover(bookId: Long): ByteArray? = null
 }

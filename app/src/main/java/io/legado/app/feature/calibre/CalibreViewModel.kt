@@ -1,5 +1,6 @@
 package io.legado.app.feature.calibre
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.data.repository.CalibreSourceManager
@@ -35,6 +36,7 @@ private const val PAGE_SIZE = 50
 class CalibreViewModel(
     private val sources: CalibreSourceManager,
     private val authorizer: OneDriveAuthorizer,
+    private val covers: CalibreCoverLoader,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CalibreUiState())
@@ -91,6 +93,7 @@ class CalibreViewModel(
             is CalibreIntent.SelectSheetFormat -> _uiState.update { it.copy(sheetFormat = intent.format) }
             is CalibreIntent.DownloadAndRead -> downloadAndRead(intent.bookId, intent.format)
             is CalibreIntent.SelectSource -> selectSource(intent.id)
+            CalibreIntent.ToggleViewMode -> _uiState.update { it.copy(listMode = !it.listMode) }
             is CalibreIntent.AddWebDavSource -> addWebDav(intent)
             is CalibreIntent.AddOneDriveSource -> addOneDrive(intent)
             is CalibreIntent.AddContentServerSource -> addCatalog(
@@ -267,6 +270,22 @@ class CalibreViewModel(
         authJob?.cancel()
         authJob = null
         _uiState.update { it.copy(auth = null) }
+    }
+
+    /** 封面：内存/磁盘缓存命中即返回；否则经当前来源的网关只读拉取。 */
+    suspend fun loadCover(bookId: Long): ImageBitmap? {
+        val sourceKey = sources.activeId.value ?: "default"
+        covers.memoryGet(sourceKey, bookId)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            covers.load(sourceKey, bookId) {
+                val runtime = sources.activeRuntime()
+                if (runtime == null || sources.activeId.value != sourceKey) {
+                    null
+                } else {
+                    runtime.gateway.cover(bookId)
+                }
+            }
+        }
     }
 
     private fun openBookSheet(bookId: Long) {
@@ -469,6 +488,7 @@ class CalibreViewModel(
                     )
                 }.toImmutableList(),
                 activeSourceName = list.firstOrNull { it.id == activeId }?.displayName,
+                activeSourceId = activeId,
                 oneDriveAuthorized = authorized,
             )
         }
@@ -498,6 +518,9 @@ private fun toUiItem(book: CalibreBook): CalibreBookUiItem = CalibreBookUiItem(
     coverPath = book.coverPath,
     intro = book.intro,
     publisher = book.publisher,
+    languages = book.languages.toImmutableList(),
+    year = book.timestamp.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) },
+    tagList = book.tags.toImmutableList(),
     formats = book.formats.map { it.format }.toImmutableList(),
     formatDetails = book.formats.map { CalibreFormatUi(it.format, it.name, it.size) }.toImmutableList(),
 )

@@ -153,3 +153,16 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `feature/library/LibraryAddViewModel.kt` | 移除 full-access 的 client id 拦截（同源插件确认内置 client id 支持全盘，且本次以 `-PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access` 构建） |
 | `app/src/test/.../CalibreSourceManagerTest.kt` | 按“无默认来源”重写 4 个用例并补 1 个迁移用例（jvm-verify 75 例） |
 
+## M5-G · 封面加载、只读书籍详情页、网格/列表切换（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `domain/gateway/CalibreLibraryGateway.kt` | 新增 `cover(bookId): ByteArray?`（默认返回 null） |
+| `data/repository/CalibreLibraryRepository.kt` | 实现 `cover`：按 `coverPath` 读 `cover.jpg`（8MB 上限） |
+| `data/source/calibre/opds/OpdsLibraryGateway.kt` | 实现 `cover`：经 `OpdsClient.open(coverPath)` 取 feed 封面链接 |
+| `feature/calibre/CalibreCoverLoader.kt`（新增） | 内存 LRU + 磁盘缓存（`cacheDir/calibre-covers/<source>/<bookId>.img`），缺失结果内存记忆防重复请求；注册为 Koin single |
+| `feature/calibre/CalibreContract.kt` / `CalibreViewModel.kt` | UI 项新增 `languages/year/tagList`，状态新增 `activeSourceId/listMode`；新增 `ToggleViewMode`；新增 `loadCover(bookId)` |
+| `feature/calibre/CalibreBookDetail.kt`（新增） | 全屏只读元数据页（封面、标题、作者、评分、元数据行、标签、可展开简介、版本单选、底部下载按钮） |
+| `feature/calibre/CalibreScreen.kt` | 网格卡片加载封面；新增列表视图 `CalibreListRow` 与切换按钮；底部 `contentPadding` 按 `LocalBottomOverlayPadding` 预留（120dp 兜底） |
+| 测试 | `CalibreLibraryRepositoryTest`、`OpdsLibraryGatewayTest` 各补封面用例（jvm-verify 77 例） |
+

@@ -10,8 +10,10 @@ import io.legado.app.domain.model.CalibreSyncResult
 import io.legado.app.domain.model.LibFacets
 import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibPage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -38,6 +40,34 @@ class CalibreLibraryRepository(
     override suspend fun facets(): LibFacets = reader?.facets() ?: LibFacets()
 
     override suspend fun findBook(bookId: Long): CalibreBook? = reader?.findBook(bookId)
+
+    /** 书目录下的 cover.jpg（只读）；超过 8 MB 或失败按无封面处理。 */
+    override suspend fun cover(bookId: Long): ByteArray? {
+        val book = reader?.findBook(bookId) ?: return null
+        val path = book.coverPath ?: return null
+        return try {
+            val source = blobs.open(path)
+            try {
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = source.read(buffer, 0, buffer.size)
+                    if (read < 0) break
+                    if (read > 0) {
+                        out.write(buffer, 0, read)
+                        if (out.size() > MAX_COVER_BYTES) return null
+                    }
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            } finally {
+                source.close()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     override suspend fun refresh(): CalibreSyncResult = mutex.withLock {
         val targetDir = File(cacheDir, "calibre").apply { mkdirs() }
@@ -91,6 +121,10 @@ class CalibreLibraryRepository(
     fun close() {
         reader?.close()
         reader = null
+    }
+
+    private companion object {
+        const val MAX_COVER_BYTES = 8 * 1024 * 1024
     }
 
     private fun currentBookCount(): Int =
