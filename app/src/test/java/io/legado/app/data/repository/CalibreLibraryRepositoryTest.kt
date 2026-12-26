@@ -148,4 +148,57 @@ class CalibreLibraryRepositoryTest {
             repo.close()
         }
     }
+
+
+    @Test
+    fun `restoreSnapshot reopens persisted metadata without network`() = runBlocking {
+        val blobs = FixtureBlobStore(sampleRoot)
+        val cacheDir = temp.newFolder()
+        val first = createRepository(blobs, cacheDir)
+        try {
+            assertFalse(first.restoreSnapshot())
+            assertTrue(first.refresh().updated)
+        } finally {
+            first.close()
+        }
+
+        // 新实例（模拟进程重启）：不触网即可恢复书库
+        val offline = FixtureBlobStore(sampleRoot, fail = true)
+        val restored = createRepository(offline, cacheDir)
+        try {
+            assertTrue(restored.restoreSnapshot())
+            assertTrue(restored.isReady())
+            assertEquals(8, restored.books(LibFilter()).total)
+            assertEquals("三体", restored.findBook(1)?.title)
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test
+    fun `restored snapshot keeps hash so unchanged refresh skips swap`() = runBlocking {
+        val blobs = FixtureBlobStore(sampleRoot)
+        val cacheDir = temp.newFolder()
+        val first = createRepository(blobs, cacheDir)
+        val firstHash: String
+        try {
+            firstHash = first.refresh().dbHash.orEmpty()
+        } finally {
+            first.close()
+        }
+
+        val restored = createRepository(blobs, cacheDir)
+        try {
+            assertTrue(restored.restoreSnapshot())
+            val result = restored.refresh()
+            assertFalse(result.updated)
+            assertTrue(result.usedCachedSnapshot)
+            assertEquals(firstHash, result.dbHash)
+            assertEquals(8, result.bookCount)
+            val snapshots = File(cacheDir, "calibre").listFiles { f -> f.name.endsWith(".db") }
+            assertEquals(1, snapshots?.size)
+        } finally {
+            restored.close()
+        }
+    }
 }

@@ -13,4 +13,7 @@ interface CalibreLibraryGateway : MetadataProvider {
 
     /** 元数据快照是否已加载（搜索前用于决定是否先 refresh）。 */
     suspend fun isReady(): Boolean = true
+
+    /** 从本地/内存恢复已有快照（不触网）；没有快照返回 false。 */
+    suspend fun restoreSnapshot(): Boolean = isReady()
 }

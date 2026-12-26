@@ -80,6 +80,8 @@ class OpdsLibraryGateway(
 
     override suspend fun isReady(): Boolean = snapshot != null
 
+    override suspend fun restoreSnapshot(): Boolean = snapshot != null
+
     /** OPDS 封面链接（coverHref 为绝对/相对 href，由 client.resolve 处理）；只读。 */
     override suspend fun cover(bookId: Long): ByteArray? {
         val href = snapshot?.books?.firstOrNull { it.id == bookId }?.coverPath ?: return null

@@ -7,6 +7,9 @@ import io.legado.app.domain.gateway.CalibreBookSearchProvider
 import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibSort
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -23,37 +26,44 @@ class CalibreBookSearchProviderImpl(
         runCatching { sources.init() }
         val configs = sources.sources.value
         if (configs.isEmpty()) return@withContext emptyList()
-        val results = mutableListOf<SearchBook>()
-        configs.forEach { config ->
-            runCatching {
-                sources.withRuntime(config.id) { runtime ->
-                    val gateway = runtime.gateway
-                    if (!gateway.isReady()) {
-                        val refreshed = gateway.refresh()
-                        if (!refreshed.updated && !refreshed.usedCachedSnapshot && refreshed.error != null) {
-                            return@withRuntime
+        // 多个书库并行查询；每个库优先用磁盘/内存快照，没有快照才刷新
+        coroutineScope {
+            configs.map { config ->
+                async {
+                    val out = mutableListOf<SearchBook>()
+                    runCatching {
+                        sources.withRuntime(config.id) { runtime ->
+                            val gateway = runtime.gateway
+                            val ready = runCatching { gateway.restoreSnapshot() }.getOrDefault(false) ||
+                                gateway.isReady()
+                            if (!ready) {
+                                val refreshed = gateway.refresh()
+                                if (!refreshed.updated && !refreshed.usedCachedSnapshot && refreshed.error != null) {
+                                    return@withRuntime
+                                }
+                            }
+                            val page = gateway.books(
+                                LibFilter(query = key, sort = LibSort.TIMESTAMP, descending = true, limit = SEARCH_LIMIT),
+                            )
+                            page.books.forEach { book ->
+                                out += SearchBook(
+                                    bookUrl = CalibreSearchSource.bookUrl(config.id, book.id),
+                                    origin = CalibreSearchSource.URL,
+                                    originName = "${CalibreSearchSource.NAME} · ${config.displayName}",
+                                    type = BookType.text,
+                                    name = book.title,
+                                    author = book.authors.joinToString("、").ifBlank { "未知作者" },
+                                    kind = book.tags.joinToString(",").takeIf { it.isNotBlank() },
+                                    coverUrl = null,
+                                    intro = book.intro.takeIf { it.isNotBlank() },
+                                )
+                            }
                         }
                     }
-                    val page = gateway.books(
-                        LibFilter(query = key, sort = LibSort.TIMESTAMP, descending = true, limit = SEARCH_LIMIT),
-                    )
-                    page.books.forEach { book ->
-                        results += SearchBook(
-                            bookUrl = CalibreSearchSource.bookUrl(config.id, book.id),
-                            origin = CalibreSearchSource.URL,
-                            originName = "${CalibreSearchSource.NAME} · ${config.displayName}",
-                            type = BookType.text,
-                            name = book.title,
-                            author = book.authors.joinToString("、").ifBlank { "未知作者" },
-                            kind = book.tags.joinToString(",").takeIf { it.isNotBlank() },
-                            coverUrl = null,
-                            intro = book.intro.takeIf { it.isNotBlank() },
-                        )
-                    }
+                    out
                 }
-            }
-        }
-        results.distinctBy { it.bookUrl }
+            }.awaitAll().flatten()
+        }.distinctBy { it.bookUrl }
     }
 
     private companion object {

@@ -38,7 +38,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val PAGE_SIZE = 50
+private const val PAGE_SIZE = 80
+private const val MAX_SOURCE_CANDIDATES = 30
 
 /** 书库页状态宿主：经来源管理器与 Gateway 访问书库，不直连 DAO/网络。 */
 class CalibreViewModel(
@@ -60,6 +61,7 @@ class CalibreViewModel(
     private var loadGeneration = 0
     private var sourceMutationJob: Job? = null
     private var authJob: Job? = null
+    private var sourceSearchJob: Job? = null
     /** 仅本地记住的默认格式（bookId → FORMAT），不回写云端元数据。 */
     private val preferredFormats = mutableMapOf<Long, String>()
 
@@ -131,8 +133,12 @@ class CalibreViewModel(
             is CalibreIntent.OpenShelfBook -> openShelfBook(intent.bookId, intent.format)
             is CalibreIntent.RemoveFromShelf -> removeFromShelf(intent.bookId, intent.format)
             is CalibreIntent.FindSource -> findSource(intent.bookId)
-            CalibreIntent.ClearSourceSearch -> _uiState.update {
-                it.copy(sourceCandidates = persistentListOf(), sourceSearching = false, sourceSearched = false)
+            CalibreIntent.ClearSourceSearch -> {
+                sourceSearchJob?.cancel()
+                sourceSearchJob = null
+                _uiState.update {
+                    it.copy(sourceCandidates = persistentListOf(), sourceSearching = false, sourceSearched = false)
+                }
             }
             is CalibreIntent.SelectSource -> selectSource(intent.id)
             CalibreIntent.ToggleViewMode -> _uiState.update { it.copy(listMode = !it.listMode) }
@@ -553,19 +559,19 @@ class CalibreViewModel(
         }
     }
 
-    /** 换源：仅在 legado 网络书源中按书名搜索候选。 */
+    /** 换源：仅在 legado 网络书源中按书名搜索候选，搜到一批就更新一批。 */
     private fun findSource(bookId: Long) {
         val book = _uiState.value.detailBook ?: _uiState.value.books.firstOrNull { it.id == bookId } ?: return
-        if (_uiState.value.sourceSearching) return
         val keyword = book.title.trim()
         if (keyword.isEmpty()) return
-        viewModelScope.launch {
+        sourceSearchJob?.cancel()
+        sourceSearchJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(sourceCandidates = persistentListOf(), sourceSearching = true, sourceSearched = false)
             }
-            val candidates = runCatching {
+            val collected = LinkedHashMap<String, CalibreSwitchCandidateUi>()
+            val failure = runCatching {
                 withContext(Dispatchers.IO) {
-                    val out = mutableListOf<CalibreSwitchCandidateUi>()
                     val request = BookSearchRequest(
                         keyword = keyword,
                         page = 1,
@@ -575,27 +581,42 @@ class CalibreViewModel(
                     )
                     searchBooks.execute(request, BookSearchControl()).collect { event ->
                         if (event is SearchRunEvent.Progress) {
+                            var changed = false
                             event.upsertBooks.forEach { sb ->
-                                if (sb.origin != CalibreSearchSource.URL && sb.origin.isNotBlank()) {
-                                    out += CalibreSwitchCandidateUi(
-                                        name = sb.name,
-                                        author = sb.author,
-                                        bookUrl = sb.bookUrl,
-                                        origin = sb.origin,
-                                        originName = sb.originName.ifBlank { sb.origin },
-                                    )
+                                if (sb.origin != CalibreSearchSource.URL && sb.origin.isNotBlank() &&
+                                    collected.size < MAX_SOURCE_CANDIDATES &&
+                                    collected.put(
+                                        sb.bookUrl,
+                                        CalibreSwitchCandidateUi(
+                                            name = sb.name,
+                                            author = sb.author,
+                                            bookUrl = sb.bookUrl,
+                                            origin = sb.origin,
+                                            originName = sb.originName.ifBlank { sb.origin },
+                                        ),
+                                    ) == null
+                                ) {
+                                    changed = true
                                 }
+                            }
+                            if (changed) {
+                                val snapshot = collected.values.toList()
+                                _uiState.update { it.copy(sourceCandidates = snapshot.toImmutableList()) }
                             }
                         }
                     }
-                    out.distinctBy { it.bookUrl }.take(30)
                 }
-            }.getOrElse { emptyList() }
+            }.exceptionOrNull()
+            if (failure is CancellationException) throw failure
             _uiState.update {
                 it.copy(
-                    sourceCandidates = candidates.toImmutableList(),
                     sourceSearching = false,
                     sourceSearched = true,
+                    errorMessage = if (failure != null && collected.isEmpty()) {
+                        "换源搜索失败：${failure.localizedMessage ?: "请稍后重试"}"
+                    } else {
+                        it.errorMessage
+                    },
                 )
             }
         }
@@ -608,29 +629,56 @@ class CalibreViewModel(
     }
 
     private suspend fun doRefresh(gen: Int) {
-        updateIfCurrent(gen) { it.copy(refreshing = true, loading = true, errorMessage = null) }
+        updateIfCurrent(gen) { it.copy(refreshing = true, errorMessage = null) }
         try {
             val runtime = withContext(Dispatchers.IO) { sources.activeRuntime() }
             if (runtime == null) {
                 updateIfCurrent(gen) { it.copy(refreshing = false, loading = false) }
                 return
             }
+            // 快照先行：先恢复磁盘 / 内存里的旧快照并立即出首屏，再后台刷新
+            val hasSnapshot = withContext(Dispatchers.IO) {
+                runCatching { runtime.gateway.restoreSnapshot() || runtime.gateway.isReady() }.getOrDefault(false)
+            }
+            if (hasSnapshot) {
+                val cachedPage = runCatching {
+                    withContext(Dispatchers.IO) { runtime.gateway.books(filter.copy(offset = 0)) }
+                }.getOrNull()
+                if (cachedPage != null) {
+                    updateIfCurrent(gen) {
+                        it.copy(
+                            books = cachedPage.books.map(::toUiItem).toImmutableList(),
+                            total = cachedPage.total,
+                            facets = cachedPage.facets.toUi(),
+                            loading = false,
+                        )
+                    }
+                }
+            }
             val result = withContext(Dispatchers.IO) { runtime.gateway.refresh() }
             val message = when {
                 result.error != null -> "使用上次同步的书库：${result.error}"
-                result.usedCachedSnapshot -> "书库已是最新"
-                else -> "已同步 ${result.bookCount} 本书"
+                result.updated -> "已同步 ${result.bookCount} 本书"
+                // 快照未变化时静默结束，不打断浏览
+                hasSnapshot -> null
+                else -> "书库已是最新"
             }
-            updateIfCurrent(gen) { it.copy(syncMessage = message) }
-            val page = withContext(Dispatchers.IO) { runtime.gateway.books(filter.copy(offset = 0)) }
-            updateIfCurrent(gen) {
-                it.copy(
-                    books = page.books.map(::toUiItem).toImmutableList(),
-                    total = page.total,
-                    facets = page.facets.toUi(),
-                    loading = false,
-                    refreshing = false,
-                )
+            if (message != null) {
+                updateIfCurrent(gen) { it.copy(syncMessage = message) }
+            }
+            if (result.updated || !hasSnapshot) {
+                val page = withContext(Dispatchers.IO) { runtime.gateway.books(filter.copy(offset = 0)) }
+                updateIfCurrent(gen) {
+                    it.copy(
+                        books = page.books.map(::toUiItem).toImmutableList(),
+                        total = page.total,
+                        facets = page.facets.toUi(),
+                        loading = false,
+                        refreshing = false,
+                    )
+                }
+            } else {
+                updateIfCurrent(gen) { it.copy(loading = false, refreshing = false) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -692,7 +740,7 @@ class CalibreViewModel(
 
     private fun loadMore() {
         val state = _uiState.value
-        if (state.loadingMore || state.books.size >= state.total) return
+        if (state.loading || state.loadingMore || state.books.size >= state.total) return
         val gen = loadGeneration
         val offset = state.books.size
         viewModelScope.launch {

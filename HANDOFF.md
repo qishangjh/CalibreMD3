@@ -218,3 +218,11 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 编译备注：Compose 编译器需要更大堆（`-Dorg.gradle.jvmargs="-Xmx5500m ..."`），3500m 会 OOM。
 - `tools/jvm-verify` 77 例通过；`:app:assembleAppCoreDebug` 通过，重签 v1+v2+v3。
 
+### 2026-12-26 15:5x：速度与操作优化（未打 APK）
+
+- 快照持久化：`metadata.db` + `metadata.hash` 稳定落盘，重启后 `restoreSnapshot()` 直接可用；`doRefresh` 先显示快照再后台刷新，未变化时不重查列表。
+- 书库页：下拉刷新 + 触底自动加载；`PAGE_SIZE=80`。
+- 封面：LRU 200、缺失缓存 512、远端拉取 Semaphore(5)。
+- 搜索：书库并行搜索且优先快照；换源流式出候选 + 可取消。
+- 验证：`tools/jvm-verify` 79 例全过；`:app:compileAppCoreDebugKotlin` 通过；按要求**未**执行 `assemble`，Release 上的 APK 仍是 15:26 版本。
+

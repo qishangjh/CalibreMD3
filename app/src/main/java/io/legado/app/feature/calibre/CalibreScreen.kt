@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +75,7 @@ import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.topbar.GlassMediumFlexibleTopAppBar
 import io.legado.app.domain.model.LibSort
 import io.legado.app.ui.theme.LocalBottomOverlayPadding
+import io.legado.app.ui.widget.components.AppPullToRefresh
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
 import io.legado.app.ui.main.LocalMainPageIndex
@@ -268,94 +272,126 @@ fun CalibreRoute(
                     )
                 }
             }
-            if (state.listMode) {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = listBottomPadding),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    lazyListItems(state.books, key = { it.id }) { book ->
-                        CalibreListRow(
-                            book = book,
-                            loading = state.loadingBookId == book.id,
-                            sourceKey = state.activeSourceId.orEmpty(),
-                            loadCover = { viewModel.loadCover(it) },
-                            onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
-                    if (state.loadingMore) {
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.Center,
-                            ) { CircularProgressIndicator(Modifier.size(18.dp)) }
+            val gridState = rememberLazyGridState()
+            val listState = rememberLazyListState()
+            // 触底自动翻页：提前 8 项预取，loadMore 自身带幂等守卫
+            LaunchedEffect(state.listMode, state.activeSourceId) {
+                if (state.listMode) {
+                    snapshotFlow {
+                        val info = listState.layoutInfo
+                        val last = info.visibleItemsInfo.lastOrNull()?.index
+                        Triple(last, info.totalItemsCount, listState.canScrollForward)
+                    }.collect { (last, total, canScroll) ->
+                        if (last != null && total > 0 && canScroll && last >= total - 8) {
+                            viewModel.onIntent(CalibreIntent.LoadMore)
                         }
                     }
-                    if (state.books.isNotEmpty() && state.books.size < state.total && !state.loadingMore) {
-                        item {
-                            TextButton(
-                                onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("加载更多（${state.books.size}/${state.total}）") }
-                        }
-                    }
-                    if (!state.loading && state.books.isEmpty()) {
-                        item {
-                            CalibreEmptyContent(
-                                viewModel = viewModel,
-                                onSwitchSource = {
-                                    sheetPage = SourceSheetPage.LIST
-                                    showSourceSheet = true
-                                },
-                            )
+                } else {
+                    snapshotFlow {
+                        val info = gridState.layoutInfo
+                        val last = info.visibleItemsInfo.lastOrNull()?.index
+                        Triple(last, info.totalItemsCount, gridState.canScrollForward)
+                    }.collect { (last, total, canScroll) ->
+                        if (last != null && total > 0 && canScroll && last >= total - 9) {
+                            viewModel.onIntent(CalibreIntent.LoadMore)
                         }
                     }
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = listBottomPadding),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    items(state.books, key = { it.id }) { book ->
-                        CalibreGridCard(
-                            book = book,
-                            loading = state.loadingBookId == book.id,
-                            sourceKey = state.activeSourceId.orEmpty(),
-                            loadCover = { viewModel.loadCover(it) },
-                            onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
-                        )
-                    }
-                    if (state.loadingMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
-                                CircularProgressIndicator(Modifier.size(18.dp))
+            }
+            AppPullToRefresh(
+                isRefreshing = state.refreshing,
+                onRefresh = { viewModel.onIntent(CalibreIntent.Refresh) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (state.listMode) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = listBottomPadding),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        lazyListItems(state.books, key = { it.id }) { book ->
+                            CalibreListRow(
+                                book = book,
+                                loading = state.loadingBookId == book.id,
+                                sourceKey = state.activeSourceId.orEmpty(),
+                                loadCover = { viewModel.loadCover(it) },
+                                onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                        if (state.loadingMore) {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                ) { CircularProgressIndicator(Modifier.size(18.dp)) }
+                            }
+                        }
+                        if (state.books.isNotEmpty() && state.books.size < state.total && !state.loadingMore) {
+                            item {
+                                TextButton(
+                                    onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("加载更多（${state.books.size}/${state.total}）") }
+                            }
+                        }
+                        if (!state.loading && state.books.isEmpty()) {
+                            item {
+                                CalibreEmptyContent(
+                                    viewModel = viewModel,
+                                    onSwitchSource = {
+                                        sheetPage = SourceSheetPage.LIST
+                                        showSourceSheet = true
+                                    },
+                                )
                             }
                         }
                     }
-                    if (state.books.isNotEmpty() && state.books.size < state.total && !state.loadingMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            TextButton(
-                                onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("加载更多（${state.books.size}/${state.total}）") }
-                        }
-                    }
-                    if (!state.loading && state.books.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            CalibreEmptyContent(
-                                viewModel = viewModel,
-                                onSwitchSource = {
-                                    sheetPage = SourceSheetPage.LIST
-                                    showSourceSheet = true
-                                },
+                } else {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = listBottomPadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(state.books, key = { it.id }) { book ->
+                            CalibreGridCard(
+                                book = book,
+                                loading = state.loadingBookId == book.id,
+                                sourceKey = state.activeSourceId.orEmpty(),
+                                loadCover = { viewModel.loadCover(it) },
+                                onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                             )
+                        }
+                        if (state.loadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
+                                    CircularProgressIndicator(Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        if (state.books.isNotEmpty() && state.books.size < state.total && !state.loadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                TextButton(
+                                    onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("加载更多（${state.books.size}/${state.total}）") }
+                            }
+                        }
+                        if (!state.loading && state.books.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                CalibreEmptyContent(
+                                    viewModel = viewModel,
+                                    onSwitchSource = {
+                                        sheetPage = SourceSheetPage.LIST
+                                        showSourceSheet = true
+                                    },
+                                )
+                            }
                         }
                     }
                 }

@@ -191,3 +191,15 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | 只读文案清理 | 移除详情页/书库副标题/切换弹层/添加书库页的只读徽标与说明，以及 `library_readonly*` 字符串资源 |
 | `di/calibreModule.kt` | 绑定 `CalibreShelfRepository` |
 
+## M6-B · 速度与操作优化（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `data/repository/CalibreLibraryRepository.kt` | 快照落盘为稳定文件 `cacheDir/calibre/metadata.db` + `metadata.hash`；新增 `restoreSnapshot()`（进程重启后不触网直接恢复可用，失败自动清理）；`refresh()` 先恢复快照、下载到临时文件校验后原子替换；旧版 UUID 临时快照自动清理 |
+| `domain/gateway/CalibreLibraryGateway.kt`、`data/source/calibre/opds/OpdsLibraryGateway.kt` | 接口新增 `restoreSnapshot(): Boolean`（默认 `isReady()`；OPDS 判断内存快照） |
+| `feature/calibre/CalibreViewModel.kt` | `doRefresh` 快照先行：有快照先出首屏（`loading=false`）再后台刷新；刷新未变化时不重查列表、不提示「已是最新」；`loadMore` 增加 `loading` 守卫；`PAGE_SIZE` 50 → 80；`findSource` 改为流式更新（每来一批候选就刷新 UI）、可取消（`sourceSearchJob`）、上限 30 条、失败写入错误信息 |
+| `feature/calibre/CalibreScreen.kt` | 网格 / 列表外套 `AppPullToRefresh` 支持下拉刷新；`snapshotFlow` 监听最后可见项，提前 8~9 项触底自动 `LoadMore`（原「加载更多」按钮保留兜底） |
+| `feature/calibre/CalibreCoverLoader.kt` | 内存 LRU 48 → 200、missing 缓存 256 → 512；远端拉取加 `Semaphore(5)` 并发限流；磁盘命中不占并发额度，进入限流后再检查一次磁盘避免重复拉取 |
+| `data/repository/CalibreBookSearchProviderImpl.kt` | 多个书库并行搜索（`async/awaitAll`）；每个库优先用 `restoreSnapshot()` 的磁盘/内存快照，没有快照才刷新 |
+| `app/src/test/.../CalibreLibraryRepositoryTest.kt` | 新增 2 例：重启后从磁盘恢复快照不触网；恢复后未变化的 `refresh` 不换快照、哈希一致（jvm-verify 79 例） |
+

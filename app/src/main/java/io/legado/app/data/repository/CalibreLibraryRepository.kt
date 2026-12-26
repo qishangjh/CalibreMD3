@@ -71,9 +71,17 @@ class CalibreLibraryRepository(
         }
     }
 
+    /** 从磁盘恢复上次持久化的书库快照（进程重启后首屏立即有数据）；没有可用快照返回 false。 */
+    override suspend fun restoreSnapshot(): Boolean = mutex.withLock {
+        if (reader != null) return@withLock true
+        tryRestoreLocked()
+    }
+
     override suspend fun refresh(): CalibreSyncResult = mutex.withLock {
+        if (reader == null) tryRestoreLocked()
         val targetDir = File(cacheDir, "calibre").apply { mkdirs() }
-        val tempFile = File(targetDir, "metadata.${UUID.randomUUID()}.db")
+        val snapshotFile = File(targetDir, SNAPSHOT_NAME)
+        val tempFile = File(targetDir, "metadata.${UUID.randomUUID()}.tmp")
         try {
             val digest = downloadMetadata(tempFile)
             val hash = digest.joinToString("") { "%02x".format(it) }
@@ -87,25 +95,31 @@ class CalibreLibraryRepository(
                 )
             }
 
-            val newRunner = openRunner(tempFile.absolutePath)
-            val newReader = CalibreMetadataReader(newRunner)
-            val count: Int
-            try {
-                count = newReader.queryBooks(LibFilter(limit = 1)).total
-            } catch (t: Throwable) {
-                newReader.close()
-                throw t
+            // 先验证临时文件里是一个可读的元数据库
+            val probeRunner = openRunner(tempFile.absolutePath)
+            val probeReader = CalibreMetadataReader(probeRunner)
+            val count: Int = try {
+                probeReader.queryBooks(LibFilter(limit = 1)).total
+            } finally {
+                probeReader.close()
             }
 
             val oldReader = reader
-            val oldSnapshot = currentSnapshot
+            reader = null
+            oldReader?.close()
+
+            // 原子替换稳定快照路径，新 reader 始终打开 metadata.db 本身，避免持有临时文件名
+            writeHashFile(targetDir, hash)
+            if (snapshotFile.exists()) snapshotFile.delete()
+            if (!tempFile.renameTo(snapshotFile)) {
+                tempFile.copyTo(snapshotFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            val newReader = CalibreMetadataReader(openRunner(snapshotFile.absolutePath))
             reader = newReader
             currentHash = hash
-            currentSnapshot = tempFile.absolutePath
-            oldReader?.close()
-            if (oldSnapshot != null && oldSnapshot != tempFile.absolutePath) {
-                File(oldSnapshot).delete()
-            }
+            currentSnapshot = snapshotFile.absolutePath
             CalibreSyncResult(updated = true, bookCount = count, dbHash = hash, usedCachedSnapshot = false)
         } catch (t: Throwable) {
             tempFile.delete()
@@ -120,6 +134,49 @@ class CalibreLibraryRepository(
         }
     }
 
+    /** 尝试打开上次落盘的稳定快照；失败则清理残留文件。调用方需持有 mutex。 */
+    private fun tryRestoreLocked(): Boolean {
+        val dir = File(cacheDir, "calibre")
+        val snapshotFile = File(dir, SNAPSHOT_NAME)
+        val hashFile = File(dir, HASH_NAME)
+        // 清理旧版本遗留的临时快照文件
+        runCatching {
+            dir.listFiles { f ->
+                f.name.startsWith("metadata.") && f.name != SNAPSHOT_NAME && f.name != HASH_NAME &&
+                    (f.name.endsWith(".db") || f.name.endsWith(".tmp"))
+            }?.forEach { it.delete() }
+            dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+        }
+        if (!snapshotFile.isFile || snapshotFile.length() == 0L) return false
+        return try {
+            val restored = CalibreMetadataReader(openRunner(snapshotFile.absolutePath))
+            try {
+                restored.queryBooks(LibFilter(limit = 1))
+            } catch (t: Throwable) {
+                restored.close()
+                throw t
+            }
+            reader = restored
+            currentSnapshot = snapshotFile.absolutePath
+            currentHash = if (hashFile.isFile) hashFile.readText().trim().ifBlank { null } else null
+            true
+        } catch (t: Throwable) {
+            runCatching { snapshotFile.delete() }
+            runCatching { hashFile.delete() }
+            false
+        }
+    }
+
+    private fun writeHashFile(dir: File, hash: String) {
+        runCatching {
+            val tmp = File(dir, "$HASH_NAME.tmp")
+            tmp.writeText(hash)
+            val target = File(dir, HASH_NAME)
+            if (target.exists()) target.delete()
+            tmp.renameTo(target)
+        }
+    }
+
     fun close() {
         reader?.close()
         reader = null
@@ -127,6 +184,8 @@ class CalibreLibraryRepository(
 
     private companion object {
         const val MAX_COVER_BYTES = 8 * 1024 * 1024
+        const val SNAPSHOT_NAME = "metadata.db"
+        const val HASH_NAME = "metadata.hash"
     }
 
     private fun currentBookCount(): Int =
