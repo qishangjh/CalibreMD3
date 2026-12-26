@@ -117,7 +117,9 @@ android {
         )
         minSdk = 26
         targetSdk = 37
-        versionCode = System.getenv("COMMIT_NUMBER")?.toInt()?.let { 10000 + it } ?: 32640
+        // 基数从 10000 提到 20000：测试分支（test/all-in-one，versionCode 19220）曾领先 main，
+        // 基数过低会导致主干包无法覆盖安装旧测试包（INSTALL_FAILED_VERSION_DOWNGRADE）。
+        versionCode = System.getenv("COMMIT_NUMBER")?.toInt()?.let { 20000 + it } ?: 32640
         versionName = System.getenv("APP_VERSION_NAME") ?: projectVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
