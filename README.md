@@ -1,8 +1,8 @@
 # 酷阅 · KUreader
 
-**把云盘里的 Calibre 书库变成手机上的只读书库，按需下载、加入书架、直接阅读。**
+**把云盘里的 Calibre 书库接进手机：浏览书目、按需下载、加入书架、直接阅读。**
 
-酷阅（KUreader）是基于 [legado-with-MD3](https://github.com/HapeLee/legado-with-MD3) 改造的 Android 阅读客户端。它保留 Legado 的阅读器、TTS、漫画、有声书、书源、RSS、AI 等全部能力，同时以「书库」为主线，重做了一套 **Calibre 云书库只读接入** 流程：直接在手机上浏览云盘里的 Calibre 书库，选格式下载并加入书架，**`metadata.db` 永不写回**。
+酷阅（KUreader）是基于 [legado-with-MD3](https://github.com/HapeLee/legado-with-MD3) 改造的 Android 阅读客户端。它保留 Legado 的阅读器、TTS、漫画、有声书、书源、RSS、AI 等全部能力，同时以「书库」为主线，重做了一套 **Calibre 云书库接入** 流程：直接在手机上浏览云盘里的 Calibre 书库，选格式下载并加入书架，**`metadata.db` 永不写回**；书库同时作为内置书源接入全局搜索。
 
 - 应用名：酷阅（英文 locale 下为 KUreader）
 - 包名：`io.legato.kazusa.calibre`（debug 变体附带 `.debug` 后缀，可与官方 Legado 共存）
@@ -14,7 +14,7 @@
 
 | 维度 | 约定 |
 |---|---|
-| **只读** | 云书库只读取 `metadata.db` 与格式文件，不提供任何元数据编辑、改标签、删除云端书籍的入口 |
+| **不写回** | 云书库不改动云端 `metadata.db` 与格式文件，只做浏览、下载到本地书架 |
 | **单向** | 数据流只有「云端 → 本地 → 书架」：选目录、选格式、下载、导入、打开阅读 |
 | **一本书多格式** | 同一本书可列出 EPUB / MOBI / AZW3 / PDF / TXT 等多种格式，按需单选；格式选择只记在本机，缓存按格式分别落地 |
 | **不写回** | 阅读进度、标注、笔记留在 Legado 本地，不回写 Calibre |
@@ -44,14 +44,14 @@
 5. **OPDS**：完整 feed 地址 + 可选账号 → `测试` / `连接`
 6. 任一步可取消 / 返回；30 秒超时提示「连接太慢，请重试」
 
-### 只读书库：网格 / 列表与封面
+### 书库：网格 / 列表与封面
 
 - 3 列网格与列表视图可切换（状态保存在 ViewModel）
 - 排序菜单：**默认按加入时间倒序**，可切书名 / 作者 / 系列 / 评分 / 文件大小
 - 封面：Calibre 文件夹读 `cover.jpg`，OPDS / Content Server 读 feed 的封面链接；内存 LRU + 磁盘缓存（`cacheDir/calibre-covers/<sourceId>/<bookId>.img`），取不到时退回书名首字占位
 - 搜索 + 作者 / 系列 / 标签 / 格式筛选下拉；空态 / 加载中 / 加载更多 / 错误提示；列表底部按 `LocalBottomOverlayPadding` 预留导航栏高度，不再被底部菜单遮挡
 
-### 书籍详情（只读元数据页，对齐 CaliMob）
+### 统一书籍详情页（书架 / 书源 / 书库共用）
 
 - 顶部栏沿用应用统一的 `AppScaffold` + `GlassSmallTopAppBar`；封面大图 + 标题 / 作者 / 星级评分
 - 元数据卡：系列（含卷序）、出版社、语言、年份、格式
@@ -72,7 +72,7 @@
 - 详情页暂不含自定义列 / 标识符 / 「更多作者作品、同系列」等 CaliMob 扩展区块
 - 只做逐本按需下载，未做整库批量下载 / 后台同步
 - 「即将支持」的来源尚未实现；CaliWeb 账号体系不提供
-- 同步内核（三方基线、冲突、回收站）已移植并单测，但按最终产品口径 **只读单向**，未接入 UI
+- 同步内核（三方基线、冲突、回收站）已移植并单测，但按最终产品口径 **单向拉取**，未接入 UI
 
 ---
 
@@ -119,8 +119,8 @@ cd tools/jvm-verify && gradle test
 | 路径 | 说明 |
 |---|---|
 | `app/src/main/java/io/legado/app/feature/library/` | 书库 Tab 容器（子书库切换）、添加书库整页流程 `AddLibraryScreen` / `LibraryAddViewModel` |
-| `app/src/main/java/io/legado/app/feature/calibre/` | 只读网格、筛选、格式弹层、`CalibreViewModel` / `CalibreScreen` |
-| `app/src/main/java/io/legado/app/data/source/calibre/` | `metadata.db` 只读内核、OneDrive / WebDAV / OPDS 适配器、目录列举、书库下载器、同步内核 `sync/` |
+| `app/src/main/java/io/legado/app/feature/calibre/` | 书库网格、筛选、统一详情页、`CalibreViewModel` / `CalibreScreen` |
+| `app/src/main/java/io/legado/app/data/source/calibre/` | `metadata.db` 读取内核、OneDrive / WebDAV / OPDS 适配器、目录列举、书库下载器、内置搜索书源、同步内核 `sync/` |
 | `app/src/main/java/io/legado/app/data/repository/` | `CalibreSourceManager`（多来源、无默认来源）、`CalibreLibraryRepository`、来源运行时工厂 |
 | `app/src/main/java/io/legado/app/di/calibreModule.kt` | 书库相关 Koin 绑定 |
 | `docs/dev/calibre-md3/` | 项目书、全来源方案、同步引擎设计 |
