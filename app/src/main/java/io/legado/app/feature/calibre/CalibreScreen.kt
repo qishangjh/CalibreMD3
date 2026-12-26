@@ -316,7 +316,7 @@ fun CalibreRoute(
                                 book = book,
                                 loading = state.loadingBookId == book.id,
                                 sourceKey = state.activeSourceId.orEmpty(),
-                                loadCover = { viewModel.loadCover(it) },
+                                loadCover = { id, path -> viewModel.loadCover(id, path) },
                                 onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -363,7 +363,7 @@ fun CalibreRoute(
                                 book = book,
                                 loading = state.loadingBookId == book.id,
                                 sourceKey = state.activeSourceId.orEmpty(),
-                                loadCover = { viewModel.loadCover(it) },
+                                loadCover = { id, path -> viewModel.loadCover(id, path) },
                                 onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                             )
                         }
@@ -581,7 +581,7 @@ fun CalibreRoute(
                 viewModel.onIntent(CalibreIntent.DismissBookSheet)
                 if (finishOnDetailDismiss) onBack()
             },
-            loadCover = { viewModel.loadCover(it) },
+            loadCover = { id, path -> viewModel.loadCover(id, path) },
         )
     }
 
@@ -1005,11 +1005,11 @@ private fun CalibreGridCard(
     book: CalibreBookUiItem,
     loading: Boolean,
     sourceKey: String,
-    loadCover: suspend (Long) -> ImageBitmap?,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, sourceKey) {
-        value = loadCover(book.id)
+    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
+        value = loadCover(book.id, book.coverPath)
     }
     Column(
         modifier = Modifier
@@ -1116,11 +1116,11 @@ private fun CalibreListRow(
     book: CalibreBookUiItem,
     loading: Boolean,
     sourceKey: String,
-    loadCover: suspend (Long) -> ImageBitmap?,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, sourceKey) {
-        value = loadCover(book.id)
+    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
+        value = loadCover(book.id, book.coverPath)
     }
     Row(
         modifier = Modifier

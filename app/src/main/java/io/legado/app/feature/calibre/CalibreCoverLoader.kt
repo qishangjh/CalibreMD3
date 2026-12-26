@@ -1,55 +1,79 @@
 package io.legado.app.feature.calibre
 
 import android.graphics.BitmapFactory
-import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 /**
- * 云书库封面的两级缓存：内存 LRU + 磁盘缓存（cacheDir/calibre-covers/<sourceId>/<bookId>.img）。
- * 只读；取不到封面时记入 missing，避免网格滚动时反复请求远端。
+ * 云书库封面的两级缓存：内存字节预算 LRU + 磁盘缓存（cacheDir/calibre-covers/<sourceId>/<bookId>.img）。
+ * 只读；确认无封面/图片解码失败时记入 missing，网络等临时失败不记，避免一次抖动整会话没封面。
  */
 class CalibreCoverLoader(private val cacheDir: File) {
 
-    private val memory = object : LruCache<String, ImageBitmap>(COVER_MEMORY_CACHE_SIZE) {}
+    // BitmapFactory 默认 ARGB_8888，按 4 字节/像素估算字节数（width/height 为 ImageBitmap 成员）
+    private val memory = SizedLruCache<String, ImageBitmap>(COVER_MEMORY_BUDGET_BYTES) {
+        it.width.toLong() * it.height * 4L
+    }
 
-    private val missing = object : LruCache<String, Boolean>(MISSING_CACHE_SIZE) {}
+    private val missing = SizedLruCache<String, Boolean>(MISSING_CACHE_SIZE) { 1L }
+
+    private val disk = CoverDiskCache(cacheDir)
 
     /** 限制并发远端拉取数量，避免快速滚动时把封面请求排成长队。 */
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCH)
 
     fun memoryGet(sourceKey: String, bookId: Long): ImageBitmap? = memory.get(key(sourceKey, bookId))
 
-    suspend fun load(sourceKey: String, bookId: Long, fetch: suspend () -> ByteArray?): ImageBitmap? {
+    /** 刷新成功（快照更新）后清掉 missing，让新增封面重新拉取。 */
+    fun clearMissing() = missing.clear()
+
+    suspend fun load(
+        sourceKey: String,
+        bookId: Long,
+        coverPath: String?,
+        fetch: suspend () -> ByteArray?,
+    ): ImageBitmap? {
         val key = key(sourceKey, bookId)
         memory.get(key)?.let { return it }
         if (missing.get(key) == true) return null
-        val file = fileFor(sourceKey, bookId)
-        val diskBytes = if (file.isFile && file.length() > 0L) {
-            runCatching { file.readBytes() }.getOrNull()
-        } else {
-            null
+        // 元数据已确认没有封面，直接记 missing，不查库不触网
+        if (coverPath == null) {
+            missing.put(key, true)
+            return null
         }
+        val file = disk.fileFor(sourceKey, bookId)
+        val diskBytes = readDisk(file)
+        var fetchFailed = false
         // 磁盘命中直接解码，不占并发额度；未命中才受限流约束去远端拉取
         val bytes = diskBytes ?: fetchSemaphore.withPermit {
-            val cachedOnDisk = if (file.isFile && file.length() > 0L) {
-                runCatching { file.readBytes() }.getOrNull()
-            } else {
-                null
-            }
+            val cachedOnDisk = readDisk(file)
             if (cachedOnDisk != null) {
                 cachedOnDisk
             } else {
-                val fetched = fetch()
+                val fetched = try {
+                    fetch()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fetchFailed = true
+                    null
+                }
                 if (fetched != null && fetched.isNotEmpty()) save(file, fetched)
                 fetched
             }
         }
-        val bitmap = bytes?.let { decode(it) }
+        if (bytes == null) {
+            // 只有确认无封面才记 missing；网络/IO 异常留给下次重试
+            if (!fetchFailed) missing.put(key, true)
+            return null
+        }
+        val bitmap = decode(bytes)
         if (bitmap == null) {
+            // 拿到字节但解码失败：图片本身坏了，重试无意义
             missing.put(key, true)
             return null
         }
@@ -57,32 +81,45 @@ class CalibreCoverLoader(private val cacheDir: File) {
         return bitmap
     }
 
+    private fun readDisk(file: File): ByteArray? {
+        if (!file.isFile || file.length() <= 0L) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        disk.touch(file)
+        return bytes
+    }
+
     private fun decode(bytes: ByteArray): ImageBitmap? = runCatching {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = coverSampleSize(bounds.outWidth, bounds.outHeight)
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
     }.getOrNull()
 
     private fun save(file: File, bytes: ByteArray) {
+        val before = if (file.isFile) file.length() else 0L
+        var written = false
         runCatching {
             file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + ".tmp")
+            val tmp = File(file.parentFile, file.name + CoverDiskCache.TMP_SUFFIX)
             tmp.writeBytes(bytes)
             if (!tmp.renameTo(file)) {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
             }
+            disk.touch(file)
+            written = true
         }
+        if (written) disk.addBytes(file.length() - before)
+        disk.trimIfNeeded()
     }
 
     private fun key(sourceKey: String, bookId: Long): String = "$sourceKey/$bookId"
 
-    private fun fileFor(sourceKey: String, bookId: Long): File {
-        val safe = sourceKey.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "source" }
-        return File(File(cacheDir, safe), "$bookId.img")
-    }
-
     private companion object {
-        const val COVER_MEMORY_CACHE_SIZE = 200
-        const val MISSING_CACHE_SIZE = 512
+        const val COVER_MEMORY_BUDGET_BYTES = 32L * 1024 * 1024
+        const val MISSING_CACHE_SIZE = 512L
         const val MAX_CONCURRENT_FETCH = 5
     }
 }

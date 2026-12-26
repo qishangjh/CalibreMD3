@@ -2,6 +2,7 @@ package io.legado.app.data.repository
 
 import io.legado.app.data.source.calibre.CalibreMetadataReader
 import io.legado.app.data.source.calibre.CalibreQueryRunner
+import io.legado.app.data.source.calibre.isNotFound
 import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
 import io.legado.app.domain.gateway.CalibreLibraryGateway
@@ -54,10 +55,12 @@ class CalibreLibraryRepository(
 
     override suspend fun isReady(): Boolean = reader != null
 
-    /** 书目录下的 cover.jpg（只读）；超过 8 MB 或失败按无封面处理。 */
-    override suspend fun cover(bookId: Long): ByteArray? {
-        val book = reader?.findBook(bookId) ?: return null
-        val path = book.coverPath ?: return null
+    /**
+     * 书目录下的 cover.jpg（只读）。无封面或远端 404 返回 null（调用方记 missing）；
+     * 其它读取失败（超时/5xx/鉴权/IO）向上抛，避免误记 missing。
+     */
+    override suspend fun cover(bookId: Long, coverPath: String?): ByteArray? {
+        val path = coverPath ?: reader?.coverPath(bookId) ?: return null
         return try {
             val source = blobs.open(path)
             try {
@@ -79,7 +82,7 @@ class CalibreLibraryRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null
+            if (isNotFound(e)) null else throw e
         }
     }
 
