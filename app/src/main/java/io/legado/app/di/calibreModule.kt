@@ -10,6 +10,7 @@ import io.legado.app.data.source.calibre.CalibreBookLauncher
 import io.legado.app.data.source.calibre.JdkOneDriveHttpTransport
 import io.legado.app.data.source.calibre.OneDriveAuthClient
 import io.legado.app.data.source.calibre.OneDriveBlobStore
+import io.legado.app.data.source.calibre.OneDriveDefaults
 import io.legado.app.data.source.calibre.OneDriveHttpTransport
 import io.legado.app.data.source.calibre.OneDriveTokenStore
 import io.legado.app.domain.gateway.CalibreLibraryGateway
@@ -22,13 +23,25 @@ import org.koin.dsl.module
 val calibreModule = module {
     single<OneDriveTokenStore> { AndroidOneDriveTokenStore(androidContext()) }
     single<OneDriveHttpTransport> { JdkOneDriveHttpTransport() }
-    single { OneDriveAuthClient(get()) }
     single {
+        val accountType = BuildConfig.CALIBRE_ONEDRIVE_ACCOUNT_TYPE
+        OneDriveAuthClient(
+            transport = get(),
+            authBaseUrl = OneDriveDefaults.authBaseUrl(
+                accountType,
+                BuildConfig.CALIBRE_ONEDRIVE_TENANT_ID,
+            ),
+            scopes = OneDriveDefaults.scopes(accountType, BuildConfig.CALIBRE_ONEDRIVE_ACCESS_MODE),
+        )
+    }
+    single {
+        val accountType = BuildConfig.CALIBRE_ONEDRIVE_ACCOUNT_TYPE
         OneDriveBlobStore(
             transport = get(),
             auth = get(),
             tokenStore = get(),
-            clientId = BuildConfig.CALIBRE_ONEDRIVE_CLIENT_ID,
+            clientId = OneDriveDefaults.clientId(BuildConfig.CALIBRE_ONEDRIVE_CLIENT_ID, accountType),
+            driveRoot = OneDriveDefaults.driveRoot(BuildConfig.CALIBRE_ONEDRIVE_ACCESS_MODE),
         )
     }
     single<CalibreLibraryGateway> {

@@ -36,6 +36,7 @@ class OneDriveBlobStoreTest {
             tokenStore = tokens,
             clientId = "test-client",
             graphBaseUrl = server.baseUrl + "/v1.0",
+            driveRoot = "/me/drive/root",
             shareId = shareId,
             sleep = { sleeps.add(it) },
         )

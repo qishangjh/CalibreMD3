@@ -17,7 +17,8 @@ class OneDriveBlobStore(
     private val auth: OneDriveAuthClient,
     private val tokenStore: OneDriveTokenStore,
     private val clientId: String,
-    private val graphBaseUrl: String = "https://graph.microsoft.com/v1.0",
+    private val graphBaseUrl: String = OneDriveDefaults.GRAPH_BASE_URL,
+    private val driveRoot: String = OneDriveDefaults.driveRoot(),
     private val shareId: String? = null,
     private val maxConcurrentRequests: Int = 3,
     private val sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it * 1000) },
@@ -28,7 +29,7 @@ class OneDriveBlobStore(
     private fun graphUrl(path: String): String = graphBaseUrl.trimEnd('/') + path
 
     private fun rootPath(): String =
-        if (shareId.isNullOrBlank()) "/me/drive/root"
+        if (shareId.isNullOrBlank()) driveRoot.trimEnd('/')
         else "/shares/$shareId/driveItem"
 
     private fun itemPath(path: String, suffix: String): String {

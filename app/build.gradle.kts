@@ -99,6 +99,21 @@ android {
             "CALIBRE_ONEDRIVE_CLIENT_ID",
             "\"${project.findProperty("CALIBRE_ONEDRIVE_CLIENT_ID") ?: ""}\"",
         )
+        buildConfigField(
+            "String",
+            "CALIBRE_ONEDRIVE_ACCOUNT_TYPE",
+            "\"${project.findProperty("CALIBRE_ONEDRIVE_ACCOUNT_TYPE") ?: "personal"}\"",
+        )
+        buildConfigField(
+            "String",
+            "CALIBRE_ONEDRIVE_ACCESS_MODE",
+            "\"${project.findProperty("CALIBRE_ONEDRIVE_ACCESS_MODE") ?: "app-folder"}\"",
+        )
+        buildConfigField(
+            "String",
+            "CALIBRE_ONEDRIVE_TENANT_ID",
+            "\"${project.findProperty("CALIBRE_ONEDRIVE_TENANT_ID") ?: ""}\"",
+        )
         minSdk = 26
         targetSdk = 37
         versionCode = System.getenv("COMMIT_NUMBER")?.toInt()?.let { 10000 + it } ?: 32640

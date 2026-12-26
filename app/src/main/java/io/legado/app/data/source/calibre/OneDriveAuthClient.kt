@@ -11,11 +11,11 @@ data class OneDriveDeviceSession(
     var intervalSeconds: Long,
 )
 
-/** 公开客户端（无 secret）设备码授权，token 端点固定走 common 租户。 */
+/** 公开客户端（无 secret）设备码授权，端点与 scope 由 OneDriveDefaults 按账号类型解析。 */
 class OneDriveAuthClient(
     private val transport: OneDriveHttpTransport,
-    private val authBaseUrl: String = "https://login.microsoftonline.com/common/oauth2/v2.0",
-    private val scopes: String = "Files.Read offline_access",
+    private val authBaseUrl: String = OneDriveDefaults.authBaseUrl(),
+    private val scopes: String = OneDriveDefaults.scopes(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     suspend fun startDeviceCode(clientId: String): OneDriveDeviceSession {

@@ -10,7 +10,7 @@
 | `app/build.gradle.kts` | plugins 块 | 移除 `alias(libs.plugins.google.services)` | 独立 `applicationId` 后 `google-services.json` 包名不匹配（R1），私有分发不需要 Firebase |
 | `app/build.gradle.kts` | `defaultConfig.applicationId` | `io.legato.kazusa` → `io.legato.kazusa.calibre` | 与官方 Legado 共存安装（G2），`namespace` 保持 `io.legado.app` 不变 |
 | `app/build.gradle.kts` | `defaultConfig` | 新增 `buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "true")` | 统一关闭应用内更新，防止拉到上游签名 APK（R2） |
-| `app/build.gradle.kts` | `defaultConfig` | 新增 `buildConfigField("String", "CALIBRE_ONEDRIVE_CLIENT_ID", ...)` | 从 `-PCALIBRE_ONEDRIVE_CLIENT_ID` 注入 Azure 公开客户端 ID，不硬编码 |
+| `app/build.gradle.kts` | `defaultConfig` | 新增 4 个 `buildConfigField("String", "CALIBRE_ONEDRIVE_*", ...)`：CLIENT_ID / ACCOUNT_TYPE / ACCESS_MODE / TENANT_ID | 由 `-P` 属性覆盖；默认 `personal` + `app-folder` 对齐 `Calibre-Cloud-Format-Sync` 已跑通配置，公开客户端 ID 集中在 `OneDriveDefaults`，不硬编码于构建脚本 |
 | `app/build.gradle.kts` | dependencies | 移除 `firebase.bom` / `firebase.analytics` / `firebase.perf` | 同上，移除 GMS 依赖 |
 | `app/build.gradle.kts` | `testImplementation` | 新增 `org.xerial:sqlite-jdbc:3.49.1.0` | 供 `CalibreMetadataReaderTest` 在 JVM 单测中只读打开样例 `metadata.db` |
 | `app/src/main/java/io/legado/app/App.kt` | import 与 `onCreate()` | 移除 `FirebaseManager` import 与 `FirebaseManager.init(this)` | 对应移除 Firebase 依赖 |
@@ -29,11 +29,25 @@
 
 Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD` 属性注入，keystore 不入库。
 
+## OneDrive 授权配置（不改上游文件）
+
+默认复用 `Calibre-Cloud-Format-Sync` 已跑通的组合：个人账号 + `app-folder` + 公开客户端 ID `49ec1ec3-7237-4b7b-89e0-aeb6565fc70b`，端点 `/consumers/`，scope `User.Read Files.ReadWrite.AppFolder offline_access`，书库根目录为 `/me/drive/special/approot`（应用专用目录）。
+
+需要访问 OneDrive 任意目录时，自行注册 Entra 应用并覆盖：
+
+```bash
+./gradlew assembleAppCoreDebug \
+  -PCALIBRE_ONEDRIVE_CLIENT_ID=<你的应用ID> \
+  -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access
+```
+
+工作/学校账号用 `-PCALIBRE_ONEDRIVE_ACCOUNT_TYPE=work-school`，指定租户用 `tenant` 并加 `-PCALIBRE_ONEDRIVE_TENANT_ID=<租户ID>`；这两类账号必须提供自定义客户端 ID（`OneDriveDefaults.clientId` 会显式报错）。
+
 ## 新增文件（无上游冲突）
 
 - `app/src/main/java/io/legado/app/domain/model/CalibreLibraryModels.kt`
 - `app/src/main/java/io/legado/app/domain/gateway/{MetadataProvider,BlobStore,CalibreLibraryGateway}.kt`
-- `app/src/main/java/io/legado/app/data/source/calibre/{CalibreQueryRunner,CalibreMetadataReader,AndroidCalibreQueryRunner,OneDriveHttp,OneDriveAuthClient,OneDriveBlobStore,CalibreBookLauncher,AndroidCalibreBookImporter}.kt`
+- `app/src/main/java/io/legado/app/data/source/calibre/{CalibreQueryRunner,CalibreMetadataReader,AndroidCalibreQueryRunner,OneDriveDefaults,OneDriveHttp,OneDriveAuthClient,OneDriveBlobStore,CalibreBookLauncher,AndroidCalibreBookImporter}.kt`
 - `app/src/main/java/io/legado/app/data/repository/CalibreLibraryRepository.kt`
 - `app/src/main/java/io/legado/app/data/security/AndroidOneDriveTokenStore.kt`
 - `app/src/main/java/io/legado/app/di/calibreModule.kt`
