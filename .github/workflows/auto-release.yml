@@ -254,8 +254,9 @@ jobs:
           # 变体与 type 都转成驼峰，匹配 Gradle Task：appCore + Release -> assembleAppCoreRelease
           PRODUCT_CAP=$(echo ${{ env.product }} | awk '{print toupper(substr($0,1,1))substr($0,2)}')
           TYPE_CAP=$(echo ${{ env.type }} | awk '{print toupper(substr($0,1,1))substr($0,2)}')
+          # OneDrive 书库需要全盘访问，默认 app-folder 只能看到应用专属目录、选库页会是空的。
           # 依赖解析命中 Maven Central 限流（HTTP 429）时自动重试一次；真实编译失败不重试。
-          bash scripts/run-gradle-with-retry.sh ./gradlew assemble${PRODUCT_CAP}${TYPE_CAP} --no-configuration-cache
+          bash scripts/run-gradle-with-retry.sh ./gradlew assemble${PRODUCT_CAP}${TYPE_CAP} -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access --no-configuration-cache
         env:
           COMMIT_NUMBER: ${{ env.COMMIT_NUMBER_VAL }}
           APP_VERSION_NAME: ${{ env.VERSIONL }}
