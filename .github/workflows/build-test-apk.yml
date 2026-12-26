@@ -1,0 +1,115 @@
+name: Build Test APK (fast)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: '要构建的分支'
+        required: true
+        default: 'test/all-in-one'
+      product:
+        description: '产品变体：appCore 基础版 / appComic 漫画增强版'
+        required: true
+        type: choice
+        options: [appCore, appComic]
+        default: appCore
+  push:
+    branches:
+      - 'test/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PRODUCT: ${{ github.event.inputs.product || 'appCore' }}
+      PRODUCT_TAG: ${{ (github.event.inputs.product || 'appCore') == 'appComic' && 'comic' || 'core' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.branch || github.ref }}
+          fetch-depth: 0
+          submodules: true
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare pinned UI forks
+        uses: ./.github/actions/prepare-ui-forks
+
+      - name: Clear 18PlusList.txt
+        run: |
+          echo "清空18PlusList.txt"
+          echo "" > $GITHUB_WORKSPACE/app/src/main/assets/18PlusList.txt
+
+      - name: Remove Aliyun mirrors (unreliable in CI)
+        run: |
+          sed -i '/maven.aliyun.com/d' settings.gradle
+
+      - name: Release Apk Sign
+        shell: bash
+        run: |
+          if [ -z "${{ secrets.SIGNING_KEY }}" ] || [ -z "${{ secrets.KEYSTORE_PASSWORD }}" ] || [ -z "${{ secrets.KEY_ALIAS }}" ] || [ -z "${{ secrets.KEY_PASSWORD }}" ]; then
+            echo "::error::缺少签名 secrets（SIGNING_KEY / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD）"
+            exit 1
+          fi
+          echo "${{ secrets.SIGNING_KEY }}" | base64 -d >"$GITHUB_WORKSPACE/app/my-release-key.jks"
+
+          {
+            echo ""
+            echo "RELEASE_STORE_FILE=my-release-key.jks"
+            echo "RELEASE_STORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }}"
+            echo "RELEASE_KEY_ALIAS=${{ secrets.KEY_ALIAS }}"
+            echo "RELEASE_KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}"
+          } >> "$GITHUB_WORKSPACE/gradle.properties"
+
+      - name: Build Test APK
+        run: |
+          chmod +x gradlew
+          # 测试包走 Debug 变体（跳过 R8/资源压缩，约 8-10 分钟）；包名带 .debug 后缀
+          # （io.github.qishangjh.kureader.debug），可与正式包并存。
+          # appCore -> AppCore：Gradle 变体任务名是驼峰形式
+          PRODUCT_CAP=$(echo "$PRODUCT" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+          # 必须带 -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access，否则 OneDrive 只能看应用专属目录。
+          # 依赖解析命中 Maven Central 限流（HTTP 429）时自动重试一次；真实编译失败不重试。
+          bash scripts/run-gradle-with-retry.sh ./gradlew assemble${PRODUCT_CAP}Debug -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access -PenableAbiSplits=false --no-configuration-cache
+        env:
+          COMMIT_NUMBER: ${{ github.run_number }}
+
+      - name: Check Build Output
+        run: |
+          APK_PATH="$GITHUB_WORKSPACE/app/build/outputs/apk/${{ env.PRODUCT }}/debug"
+          echo "检查 APK 输出目录: $APK_PATH"
+          ls -la "$APK_PATH" || true
+          APK_COUNT=$(find "$APK_PATH" -maxdepth 1 -name "*.apk" | wc -l | tr -d ' ')
+          if [ "$APK_COUNT" -ne 1 ]; then
+            echo "预期生成 1 个 universal APK，实际生成 $APK_COUNT 个！"
+            exit 1
+          fi
+
+      - name: Rename APK
+        run: |
+          APK_PATH="$GITHUB_WORKSPACE/app/build/outputs/apk/${{ env.PRODUCT }}/debug"
+          cd "$APK_PATH"
+          mv -- *.apk "KUreader-test-${GITHUB_RUN_NUMBER}-${PRODUCT_TAG}-universal.apk"
+          ls -la
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KUreader-test-apk-${{ env.PRODUCT_TAG }}-${{ github.run_number }}
+          path: app/build/outputs/apk/${{ env.PRODUCT }}/debug/*.apk
+          if-no-files-found: error
