@@ -178,11 +178,15 @@ jobs:
           echo "清空18PlusList.txt"
           echo "">$GITHUB_WORKSPACE/app/src/main/assets/18PlusList.txt
       - name: Release Apk Sign
-        # fork PR 不提供签名 secrets；维护者推送 PR 时 actor 仍可能是 HapeLee。
+        # 只有仓库所有者可拿到签名 secrets；fork PR 不提供签名 secrets。
         # 外部 PR 只验证 Release/R8；同仓 PR 和受信任的原有构建保持签名行为。
-        if: ${{ github.actor == 'HapeLee' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ github.repository_owner == 'qishangjh' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
+          if [ -z "${{ secrets.SIGNING_KEY }}" ] || [ -z "${{ secrets.KEYSTORE_PASSWORD }}" ] || [ -z "${{ secrets.KEY_ALIAS }}" ] || [ -z "${{ secrets.KEY_PASSWORD }}" ]; then
+            echo "::error::缺少签名 secrets（SIGNING_KEY / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD）"
+            exit 1
+          fi
           echo "${{ secrets.SIGNING_KEY }}" | base64 -d >"$GITHUB_WORKSPACE/app/my-release-key.jks"
 
           {
@@ -333,7 +337,7 @@ jobs:
   create_release:
     needs: [ prepare, build ]
     # 只有 Release APK workflow 调用时才发布；普通 Auto Build 仍然只构建产物。
-    if: inputs.publish && github.actor == 'HapeLee' && github.ref == 'refs/heads/main'
+    if: inputs.publish && github.repository_owner == 'qishangjh' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -504,6 +508,8 @@ jobs:
           bash .github/scripts/publish-update-manifest.sh "$CHANNEL" "$VERSION"
 
       - name: 发布到 Telegram 频道
+        # fork 未配置 Telegram secrets 时不应阻断发布（Release 本身已在前面步骤完成）
+        continue-on-error: true
         env:
           TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
