@@ -93,7 +93,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.legato.kazusa.calibre"
+        applicationId = "io.github.qishangjh.kureader"
         buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "true")
         buildConfigField(
             "String",
