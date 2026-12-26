@@ -57,7 +57,7 @@ import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
 import org.koin.androidx.compose.koinViewModel
 
-private enum class SourceSheetPage { LIST, CHOOSE, WEBDAV, ONEDRIVE }
+private enum class SourceSheetPage { LIST, CHOOSE, WEBDAV, ONEDRIVE, CONTENT_SERVER, OPDS }
 
 private data class SourceTypeChoice(
     val title: String,
@@ -68,8 +68,8 @@ private data class SourceTypeChoice(
 private val sourceTypeChoices = listOf(
     SourceTypeChoice("OneDrive", "Microsoft 账号 · 设备码授权", SourceSheetPage.ONEDRIVE),
     SourceTypeChoice("WebDAV / Nextcloud", "Basic 认证 · 支持坚果云等", SourceSheetPage.WEBDAV),
-    SourceTypeChoice("Calibre Content Server", "局域网直连桌面 Calibre", null),
-    SourceTypeChoice("OPDS", "Calibre-Web / Kavita / Komga", null),
+    SourceTypeChoice("Calibre Content Server", "局域网直连桌面 Calibre · OPDS + /get 直链", SourceSheetPage.CONTENT_SERVER),
+    SourceTypeChoice("OPDS", "Calibre-Web / Kavita / Komga · 完整 OPDS 地址", SourceSheetPage.OPDS),
     SourceTypeChoice("Google Drive / Dropbox / Box", "云盘 OAuth 授权", null),
     SourceTypeChoice("FTP / SFTP / SMB", "自建服务器", null),
     SourceTypeChoice("Wi-Fi 接收", "桌面 Calibre 无线推书", null),
@@ -241,6 +241,8 @@ fun CalibreRoute(
             SourceSheetPage.CHOOSE -> "添加书库"
             SourceSheetPage.WEBDAV -> "WebDAV / Nextcloud"
             SourceSheetPage.ONEDRIVE -> "OneDrive"
+            SourceSheetPage.CONTENT_SERVER -> "Calibre Content Server"
+            SourceSheetPage.OPDS -> "OPDS 目录"
         },
     ) {
         when (sheetPage) {
@@ -274,6 +276,28 @@ fun CalibreRoute(
                 onBack = { sheetPage = SourceSheetPage.CHOOSE },
                 onSubmit = { name, root, shared ->
                     viewModel.onIntent(CalibreIntent.AddOneDriveSource(name, root, shared))
+                },
+            )
+            SourceSheetPage.CONTENT_SERVER -> CatalogFormPage(
+                defaultName = "Calibre Content Server",
+                urlLabel = "服务器地址",
+                urlPlaceholder = "http://192.168.1.5:8080",
+                urlHint = "填写内容服务器首页地址即可，自动使用 /opds 目录；正文走 /get 直链。开启认证时支持 Basic / Digest。",
+                errorMessage = state.errorMessage,
+                onBack = { sheetPage = SourceSheetPage.CHOOSE },
+                onSubmit = { name, url, user, pass ->
+                    viewModel.onIntent(CalibreIntent.AddContentServerSource(name, url, user, pass))
+                },
+            )
+            SourceSheetPage.OPDS -> CatalogFormPage(
+                defaultName = "OPDS 书库",
+                urlLabel = "OPDS 地址",
+                urlPlaceholder = "http://192.168.1.5:8083/opds",
+                urlHint = "请填写完整 OPDS feed 地址，例如 Calibre-Web 的 /opds、Komga 的 /opds/v1.2/catalog、Kavita 的 /api/opds/<key>。",
+                errorMessage = state.errorMessage,
+                onBack = { sheetPage = SourceSheetPage.CHOOSE },
+                onSubmit = { name, url, user, pass ->
+                    viewModel.onIntent(CalibreIntent.AddOpdsSource(name, url, user, pass))
                 },
             )
         }
@@ -521,6 +545,80 @@ private fun WebDavFormPage(
             TextButton(onClick = onBack) { Text("取消") }
             Spacer(Modifier.width(8.dp))
             Button(onClick = { onSubmit(name, baseUrl, rootPath, username, password) }) {
+                Text("保存并同步")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogFormPage(
+    defaultName: String,
+    urlLabel: String,
+    urlPlaceholder: String,
+    urlHint: String,
+    errorMessage: String?,
+    onBack: () -> Unit,
+    onSubmit: (String, String, String, String) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(defaultName) }
+    var baseUrl by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text(urlLabel) },
+            placeholder = { Text(urlPlaceholder) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            urlHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text("用户名（可选）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("密码（可选）") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onBack) { Text("取消") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { onSubmit(name, baseUrl, username, password) }) {
                 Text("保存并同步")
             }
         }

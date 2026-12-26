@@ -160,6 +160,44 @@ class CalibreSourceManagerTest {
     }
 
     @Test
+    fun `add content server and opds validate urls and store secrets`() = runBlocking {
+        val secrets = InMemoryLibrarySecretStore()
+        val manager = CalibreSourceManager(
+            InMemoryLibrarySourceStore(),
+            secrets,
+            FakeFactory(temp.newFolder()),
+            newId = { "fixed" },
+        )
+        try {
+            manager.addContentServer("x", "192.168.1.5:8080", "", "")
+            fail("缺少协议头的地址应被拒绝")
+        } catch (expected: IllegalArgumentException) {
+            // expected
+        }
+        try {
+            manager.addOpds("x", "ftp://example.com/opds", "", "")
+            fail("非 http(s) 地址应被拒绝")
+        } catch (expected: IllegalArgumentException) {
+            // expected
+        }
+
+        val cs = manager.addContentServer(" 我的 Calibre ", " http://192.168.1.5:8080/ ", " alice ", "pw")
+        assertEquals("content-server-fixed", cs.id)
+        assertEquals(LibrarySourceType.CONTENT_SERVER, cs.type)
+        assertEquals("我的 Calibre", cs.displayName)
+        assertEquals("http://192.168.1.5:8080", cs.baseUrl)
+        assertEquals("alice", cs.username)
+        assertEquals("pw", secrets.get(cs.id))
+
+        val opds = manager.addOpds("", "https://books.example.com/opds/", "", "")
+        assertEquals("opds-fixed", opds.id)
+        assertEquals(LibrarySourceType.OPDS, opds.type)
+        assertEquals("OPDS", opds.displayName)
+        assertEquals("https://books.example.com/opds", opds.baseUrl)
+        assertNull(secrets.get(opds.id))
+    }
+
+    @Test
     fun `remove active source clears secret and falls back to default`() = runBlocking {
         val store = InMemoryLibrarySourceStore()
         val secrets = InMemoryLibrarySecretStore()

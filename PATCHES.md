@@ -55,10 +55,21 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - `app/src/test/java/io/legado/app/data/...` 与 `app/src/test/resources/calibre/`
 - M1 多书库与 WebDAV 适配：`app/src/main/java/io/legado/app/data/source/calibre/{HttpTransport,OkHttpTransport,PrefixedBlobStore,WebDavBlobStore,LibrarySourceStore,DataStoreLibrarySourceStore,OneDriveAuthorizer}.kt`、`app/src/main/java/io/legado/app/data/security/AndroidLibrarySecretStore.kt`、`app/src/main/java/io/legado/app/data/repository/{CalibreSourceRuntime,CalibreSourceManager}.kt`
 - M1 测试：`app/src/test/java/io/legado/app/data/source/calibre/webdav/{WebDavTestServer,WebDavBlobStoreTest}.kt`、`app/src/test/java/io/legado/app/data/repository/{CalibreSourceManagerTest,CalibreSourceRuntimeFactoryTest}.kt`
+- M1-B 协议来源：`app/src/main/java/io/legado/app/data/source/calibre/HttpAuth.kt`、`app/src/main/java/io/legado/app/data/source/calibre/opds/{OpdsFeed,OpdsClient,OpdsLibraryGateway}.kt`
+- M1-B 测试：`app/src/test/java/io/legado/app/data/source/calibre/opds/{OpdsTestServer,OpdsFeedParserTest,OpdsLibraryGatewayTest}.kt`
 
 ## M1 变更说明（不改上游文件）
 
 - HTTP 抽象收敛：`HttpTransport` / `HttpTransportResponse` / `JdkHttpTransport` 迁至 `HttpTransport.kt`；`OneDriveHttp.kt` 保留 `typealias` 兼容旧调用；生产统一使用 `OkHttpTransport`（支持 WebDAV `PROPFIND` 任意方法，关闭自动重定向避免凭据跨域泄漏）。
 - 书库来源配置存独立 DataStore `calibre_library_sources`（不污染 settings DataStore）；WebDAV 密码用 Android Keystore AES-GCM 加密存 `calibre_library_secrets`，配置 JSON 不含密码。
 - 每个来源使用独立缓存目录 `cache/sources/<id>/calibre/`，避免多库的 `metadata.db` 快照与正文缓存互相覆盖。
-- M1 当前点亮 OneDrive 与 WebDAV；Content Server / OPDS 在来源选择弹层置灰标注“即将支持”，由 M1-B 接入。
+- M1 已点亮 OneDrive、WebDAV、Calibre Content Server、OPDS 四类来源；云盘 / FTP / SMB / Wi-Fi 接收仍置灰标注“即将支持”。
+
+## M1-B 变更说明（Content Server / OPDS）
+
+- `HttpAuthClient` 统一处理 Basic 与 Digest(MD5, qop=auth) 认证与手动重定向；仅对配置来源同源的请求携带 Authorization，跨源重定向会剥离凭据。
+- `OpdsFeedParser` 解析 Atom/OPDS 1.x：兼容 Calibre Content Server 把 `RATING:/TAGS:/SERIES:/简介` 写在 `<content type="xhtml">` 的文本行，也兼容 calibre-web / Kavita / Komga 的 `dc:language`、`dc:publisher`、`meta calibre:series` 等常见字段；`sample` acquisition 链接会被忽略。
+- `OpdsLibraryGateway` 刷新时先走根 feed：若直接含书籍就翻页抓全；若是导航 feed，优先抓“全部图书”入口（Calibre 的 `By Title`/`By Newest`、Calibre-Web 的 Alphabetical/All books 等），其次限制深度合并多个书籍 feed 并按条目 id 去重。搜索、分面、排序、分页在内存中完成；刷新失败保留上次成功快照。
+- 抓取上限：单次刷新最多 200 页、20000 条目（避免异常 feed 无限翻页）；OPDS 目录若不提供“全部图书”入口，兜底合并最多 8 个导航 feed（每 feed 最多跟 3 页 next），可能不是全集，需用户配置指向书籍列表 feed 的地址。
+- Content Server 的正文直接使用 OPDS acquisition 链接（calibre 的 `/get/<fmt>/<id>` 直链），由 `OpdsLinkBlobStore` 复用 `CalibreBookLauncher` 的按需下载与缓存（缓存目录仍为 `cache/sources/<id>/calibre/books/`）。
+- Content Server 填首页地址即可，自动拼接 `/opds`；若地址已包含 `/opds` 或带 `--url-prefix` 前缀则原样保留。WebDAV 适配器目前仍只支持 Basic（未接 Digest）；Content Server / OPDS 已支持 Digest。

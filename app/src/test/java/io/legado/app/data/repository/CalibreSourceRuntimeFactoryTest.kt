@@ -11,7 +11,6 @@ import io.legado.app.domain.model.LibrarySourceType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -72,27 +71,4 @@ class CalibreSourceRuntimeFactoryTest {
         }
     }
 
-    @Test
-    fun `unsupported source types fail explicitly`() = runBlocking {
-        val factory = CalibreSourceRuntimeFactory(
-            cacheDir = temp.newFolder().absolutePath,
-            secrets = InMemoryLibrarySecretStore(),
-            openRunner = { JdbcCalibreQueryRunner(it) },
-            importer = { it },
-            oneDriveBlobs = { error("不应调用") },
-            webDavTransport = OkHttpTransport(),
-        )
-        val config = LibrarySourceConfig(
-            id = "server-1",
-            displayName = "Content Server",
-            type = LibrarySourceType.CONTENT_SERVER,
-            baseUrl = "http://192.168.1.2:8080",
-        )
-        try {
-            factory.create(config)
-            fail("未支持的来源应显式失败")
-        } catch (expected: UnsupportedOperationException) {
-            assertTrue(expected.message.orEmpty().contains("CONTENT_SERVER"))
-        }
-    }
 }

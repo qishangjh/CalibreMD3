@@ -81,6 +81,18 @@ sealed interface CalibreIntent {
         val rootPath: String,
         val sharedFolderId: String?,
     ) : CalibreIntent
+    data class AddContentServerSource(
+        val name: String,
+        val baseUrl: String,
+        val username: String,
+        val password: String,
+    ) : CalibreIntent
+    data class AddOpdsSource(
+        val name: String,
+        val baseUrl: String,
+        val username: String,
+        val password: String,
+    ) : CalibreIntent
     data class RemoveSource(val id: String) : CalibreIntent
     data object StartOneDriveAuth : CalibreIntent
     data object CancelOneDriveAuth : CalibreIntent

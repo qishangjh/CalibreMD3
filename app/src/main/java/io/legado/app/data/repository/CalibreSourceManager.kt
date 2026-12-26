@@ -94,6 +94,70 @@ class CalibreSourceManager(
         config
     }
 
+    /** 添加 Calibre Content Server（元数据走 /opds，正文走 /get 直链，支持 Digest/Basic）。 */
+    suspend fun addContentServer(
+        name: String,
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): LibrarySourceConfig = addHttpCatalog(
+        prefix = "content-server",
+        defaultName = "Calibre Content Server",
+        type = LibrarySourceType.CONTENT_SERVER,
+        name = name,
+        baseUrl = baseUrl,
+        username = username,
+        password = password,
+    )
+
+    /** 添加通用 OPDS 目录（Calibre-Web / Kavita / Komga 等），需填完整 feed 地址。 */
+    suspend fun addOpds(
+        name: String,
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): LibrarySourceConfig = addHttpCatalog(
+        prefix = "opds",
+        defaultName = "OPDS",
+        type = LibrarySourceType.OPDS,
+        name = name,
+        baseUrl = baseUrl,
+        username = username,
+        password = password,
+    )
+
+    private suspend fun addHttpCatalog(
+        prefix: String,
+        defaultName: String,
+        type: LibrarySourceType,
+        name: String,
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): LibrarySourceConfig = mutex.withLock {
+        initLocked()
+        val url = baseUrl.trim().trimEnd('/')
+        require(url.startsWith("http://") || url.startsWith("https://")) {
+            "服务器地址需以 http:// 或 https:// 开头"
+        }
+        require(runCatching { java.net.URI.create(url) }.isSuccess) { "服务器地址格式无效" }
+        val config = LibrarySourceConfig(
+            id = "$prefix-${newId()}",
+            displayName = name.trim().ifEmpty { defaultName },
+            type = type,
+            baseUrl = url,
+            username = username.trim(),
+        )
+        if (password.isNotEmpty()) secrets.put(config.id, password)
+        try {
+            persistNewLocked(config)
+        } catch (t: Throwable) {
+            runCatching { secrets.remove(config.id) }
+            throw t
+        }
+        config
+    }
+
     suspend fun addOneDrive(
         name: String,
         rootPath: String,
