@@ -222,11 +222,16 @@ fun ExploreMainRoute(
                             )
                         } else {
                             GlassMediumFlexibleTopAppBar(
-                                title = stringResource(R.string.discovery),
+                                title = if (onTitleClick != null) {
+                                    stringResource(R.string.library) + " ▾"
+                                } else {
+                                    stringResource(R.string.discovery)
+                                },
                                 subtitle = selectedSource?.name,
                                 scrollBehavior = scrollBehavior,
                                 actions = exploreTopBarActions,
                                 bottomContent = exploreTopBarBottom,
+                                onTitleClick = onTitleClick,
                             )
                         }
                     } else {
@@ -323,8 +328,13 @@ fun ExploreMainRoute(
                             )
                         } else {
                             DynamicTopAppBar(
-                                title = stringResource(R.string.discovery),
+                                title = if (onTitleClick != null) {
+                                    stringResource(R.string.library) + " ▾"
+                                } else {
+                                    stringResource(R.string.discovery)
+                                },
                                 subtitle = sourceState.selectedGroup.ifEmpty { allGroupLabel },
+                                onTitleClick = onTitleClick,
                                 state = sourceState,
                                 scrollBehavior = scrollBehavior,
                                 onSearchToggle = {

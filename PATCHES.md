@@ -103,3 +103,16 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `data/source/calibre/CalibreBookLauncher.kt` | `prepare(book, preferredFormat)` 支持指定格式，缺省仍按 EPUB > MOBI > AZW3 > PDF > TXT |
 | `app/src/test/.../CalibreBookLauncherTest.kt` | 新增「指定 MOBI / PDF / 默认 EPUB」用例（jvm-verify 共 74 例） |
 
+## M5-C · 默认顶栏（非横划）下的书库切换入口（2026-12-26）
+
+默认 `usePagerTopBar=false` 时主壳不挂 `MainPagerTopBar`，子页走各自顶栏，之前的 `onTitleClick` 只在横划顶栏生效导致没有切换入口。这轮把标题点击能力补进各引擎顶栏：
+
+| 文件 | 改动 |
+|---|---|
+| `ui/widget/components/topbar/GlassMediumFlexibleTopAppBar.kt` | 新增可选 `onTitleClick`：Material 分支给 `AdaptiveAnimatedText` 加 clickable，Oxygen 分支给 `AppText` 加 clickable，Coui/Mochi 透传，Miuix 分支追加一个 `ArrowDropDown` action 兜底 |
+| `ui/widget/components/coui/AppCouiTopBar.kt` | 新增 `onTitleClick` 参数，标题文本加 clickable |
+| `ui/widget/components/mochi/MochiTitleBar.kt` | 新增 `onTitleClick` 参数，标题层加 clickable |
+| `ui/widget/components/topbar/DynamicTopAppBar.kt` | 新增 `onTitleClick` 透传给 `GlassMediumFlexibleTopAppBar`（选择态下禁用） |
+| `feature/explore/ExploreMainRoute.kt` | 两处 fallback 顶栏标题改为「书库 ▾」并传 `onTitleClick` |
+| `feature/calibre/CalibreScreen.kt` | `embedded` 且无主壳顶栏时自绘 `GlassMediumFlexibleTopAppBar`（书库 ▾ + 只读副标题 + 刷新）再放内容 |
+

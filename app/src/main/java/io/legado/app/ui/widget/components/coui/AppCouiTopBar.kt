@@ -1,6 +1,7 @@
 package io.legado.app.ui.widget.components.coui
 
 import android.view.View
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,6 +66,7 @@ internal fun AppCouiTopBar(
     expanded: Boolean = false,
     scrollBehavior: GlassTopAppBarScrollBehavior? = null,
     bottomContent: (@Composable ColumnScope.() -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
 ) {
     val host = LocalAppCouiTopBarHost.current
     val backdrop = host?.backdrop
@@ -85,6 +87,11 @@ internal fun AppCouiTopBar(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             AdaptiveAnimatedText(
                 text = title,
+                modifier = if (onTitleClick != null) {
+                    Modifier.clickable(onClick = onTitleClick)
+                } else {
+                    Modifier
+                },
                 useCharMode = useCharMode,
                 style = LocalCouiTextStyle.current,
                 color = colors.titleColor,

@@ -69,7 +69,8 @@ fun <T> DynamicTopAppBar(
      */
     menuGroups: ImmutableList<AppActionGroup>? = null,
     onMenuAction: (String) -> Unit = {},
-    bottomContent: @Composable (ColumnScope.(GlassTopAppBarScrollBehavior) -> Unit)? = null
+    bottomContent: @Composable (ColumnScope.(GlassTopAppBarScrollBehavior) -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val isSelecting = state.selectedIds.isNotEmpty()
@@ -90,6 +91,7 @@ fun <T> DynamicTopAppBar(
         },
         useCharMode = isSelecting || state.isLoading,
         subtitle = subtitle,
+        onTitleClick = if (isSelecting) null else onTitleClick,
         navigationIcon = if (isSelecting || onBackClick != null) {
             {
                 TopBarNavigationButton(

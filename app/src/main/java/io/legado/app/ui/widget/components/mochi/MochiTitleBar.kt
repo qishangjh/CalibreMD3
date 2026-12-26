@@ -1,5 +1,6 @@
 package io.legado.app.ui.widget.components.mochi
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -54,6 +55,7 @@ internal fun AppMochiTitleBar(
     actions: @Composable RowScope.() -> Unit,
     scrollBehavior: GlassTopAppBarScrollBehavior? = null,
     expandable: Boolean = false,
+    onTitleClick: (() -> Unit)? = null,
 ) {
     val flexible = expandable && LocalAppUiConfiguration.current.theme.useFlexibleTopAppBar
     val backgroundProgress = {
@@ -80,6 +82,13 @@ internal fun AppMochiTitleBar(
             )
             Column(
                 Modifier.matchParentSize().statusBarsPadding()
+                    .then(
+                        if (onTitleClick != null) {
+                            Modifier.clickable(onClick = onTitleClick)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(
                         start = with(density) { navigationWidth.toDp() } + 20.dp,
                         end = with(density) { actionsWidth.toDp() } + 20.dp,

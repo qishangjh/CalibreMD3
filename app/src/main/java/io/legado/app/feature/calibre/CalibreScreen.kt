@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
+import io.legado.app.ui.widget.components.topbar.GlassMediumFlexibleTopAppBar
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
 import io.legado.app.ui.main.LocalMainPageIndex
@@ -290,8 +291,27 @@ fun CalibreRoute(
                 },
                 onTitleClick = onTitleClick,
             )
+            content(PaddingValues(0.dp))
+        } else {
+            // 默认引擎/未开启横划顶栏时没有主壳顶栏，这里自绘一条，保持「点顶栏切换书库」可用。
+            Column(modifier = Modifier.fillMaxSize()) {
+                GlassMediumFlexibleTopAppBar(
+                    title = "书库 ▾",
+                    subtitle = state.activeSourceName?.let { "Calibre · $it · 只读" } ?: "Calibre 书库 · 只读",
+                    onTitleClick = onTitleClick,
+                    actions = {
+                        TopBarActionButton(
+                            onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "刷新书库",
+                        )
+                    },
+                )
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    content(PaddingValues(0.dp))
+                }
+            }
         }
-        content(PaddingValues(0.dp))
     } else {
         AppScaffold(
             topBar = {

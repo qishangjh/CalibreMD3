@@ -1,6 +1,7 @@
 package io.legado.app.ui.widget.components.topbar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +59,9 @@ fun GlassMediumFlexibleTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     isContentScrolled: Boolean? = null,
     compactMiuixActions: Boolean = false,
-    bottomContent: @Composable (ColumnScope.() -> Unit)? = null
+    bottomContent: @Composable (ColumnScope.() -> Unit)? = null,
+    /** 非空时标题可点（书库 Tab 用它打开子书库切换面板）。 */
+    onTitleClick: (() -> Unit)? = null,
 ) {
 
     val hazeState = LocalHazeState.current
@@ -65,7 +70,16 @@ fun GlassMediumFlexibleTopAppBar(
     if (composeEngine == ComposeEngine.Oxygen) {
         io.oxygenx.material3.ProvideMaterial3Content {
             Column(modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
-                val label: @Composable () -> Unit = { io.legado.app.ui.widget.components.text.AppText(title) }
+                val label: @Composable () -> Unit = {
+                    io.legado.app.ui.widget.components.text.AppText(
+                        title,
+                        modifier = if (onTitleClick != null) {
+                            Modifier.clickable(onClick = onTitleClick)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
                 val secondary: (@Composable () -> Unit)? = subtitle?.takeIf(String::isNotBlank)?.let { value ->
                     { io.legado.app.ui.widget.components.text.AppText(value) }
                 }
@@ -93,6 +107,7 @@ fun GlassMediumFlexibleTopAppBar(
             expanded = themeSettings.useFlexibleTopAppBar,
             scrollBehavior = scrollBehavior,
             bottomContent = bottomContent,
+            onTitleClick = onTitleClick,
         )
         return
     }
@@ -100,7 +115,7 @@ fun GlassMediumFlexibleTopAppBar(
         Column(modifier) {
             AppMochiTitleBar(
                 title, subtitle = subtitle, navigationIcon = navigationIcon ?: {}, actions = actions,
-                scrollBehavior = scrollBehavior, expandable = true,
+                scrollBehavior = scrollBehavior, expandable = true, onTitleClick = onTitleClick,
             )
             bottomContent?.invoke(this)
         }
@@ -109,6 +124,16 @@ fun GlassMediumFlexibleTopAppBar(
     val subtitleText = subtitle?.takeIf { it.isNotBlank() }
     if (composeEngine == ComposeEngine.Miuix) {
         val miuixBehavior = (scrollBehavior as? MiuixGlassScrollBehavior)?.miuixBehavior
+        val miuixActions: @Composable RowScope.() -> Unit = {
+            actions()
+            if (onTitleClick != null) {
+                TopBarActionButton(
+                    onClick = onTitleClick,
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = "切换书库",
+                )
+            }
+        }
         val contentModifier = Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)
         MiuixNativeTopBar(
             title = title,
@@ -117,7 +142,7 @@ fun GlassMediumFlexibleTopAppBar(
             subtitle = subtitleText.orEmpty(),
             scrollBehavior = miuixBehavior,
             navigationIcon = navigationIcon ?: {},
-            actions = actions,
+            actions = miuixActions,
             bottomContent = { if (bottomContent != null) Column(content = bottomContent) },
             isContentScrolled = isContentScrolled,
             compactActions = compactMiuixActions,
@@ -129,7 +154,7 @@ fun GlassMediumFlexibleTopAppBar(
                         title = title,
                         subtitle = subtitleText.orEmpty(),
                         navigationIcon = navigationIcon ?: {},
-                        actions = actions,
+                        actions = miuixActions,
                         color = Color.Transparent,
                         defaultWindowInsetsPadding = false,
                         scrollBehavior = miuixBehavior,
@@ -161,6 +186,11 @@ fun GlassMediumFlexibleTopAppBar(
                 title = {
                     AdaptiveAnimatedText(
                         text = title,
+                        modifier = if (onTitleClick != null) {
+                            Modifier.clickable(onClick = onTitleClick)
+                        } else {
+                            Modifier
+                        },
                         useCharMode = useCharMode,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -187,6 +217,11 @@ fun GlassMediumFlexibleTopAppBar(
                     Column {
                         AdaptiveAnimatedText(
                             text = title,
+                            modifier = if (onTitleClick != null) {
+                                Modifier.clickable(onClick = onTitleClick)
+                            } else {
+                                Modifier
+                            },
                             useCharMode = useCharMode,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
