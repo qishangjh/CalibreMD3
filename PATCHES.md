@@ -127,3 +127,14 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `ui/main/MainScreen.kt` | 移除 `LibraryHomeRoute` 的 `onManageLibraries` 参数 |
 | `res/values*/strings.xml`、`res/values-zh-rCN` 等 + `src/debug/res/*` | `app_name` 改为 `KUreader` / 简中「酷阅」/ 繁中「酷閱」；debug 覆盖资源同步（原来 debug 是 `legado·D` / `阅读·D`） |
 
+## M5-E · 添加书库流程对齐 CaliMob、设置文案与应用名（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `feature/library/LibraryAddContract.kt` | 重写：`AddLibraryPage`（PICKER / ONEDRIVE / WEBDAV / CONTENT_SERVER / OPDS）+ 状态含 `busy/status/testOk/auth/browsing/path/folders/libraryFound`；新增目录浏览与测试连接 intents |
+| `feature/library/LibraryAddViewModel.kt` | 重写：OneDrive 设备码 → 浏览 OneDrive 目录 → 探测 `metadata.db`；WebDAV 表单测试/连接后浏览目录；Content Server / OPDS 表单测试与连接；统一 30s 超时提示“连接太慢，请重试” |
+| `feature/library/AddLibraryScreen.kt`（新增） | 整页流程（全屏 Dialog）：来源选择页（Calibre 书库来源 + 置灰“即将支持”项）→ OneDrive 设备码面板 / 表单 / 目录选择器（找到书库 / 非书库提示 / 上一级 / 连接） |
+| `feature/library/LibraryHomeRoute.kt` | 旧 `LibraryAddSheet` 及表单整段删除，改调 `AddLibraryScreen` |
+| `ui/config/themeConfig/NavIconManageSheet.kt` | 导航图标管理里 Explore 项文案 `R.string.discovery` → `R.string.library` |
+| `res/values*/strings.xml` | `theme_manage_show_discovery` → 书库 / 顯示書庫 / Show Library；`app_name` 默认（非英文）改“酷阅 / 酷阅·A”，新增 `values-en` 覆盖 `KUreader / KUreader·A`；debug overlay 同步（`debug/res/values` 默认酷阅，新增 `debug/res/values-en`） |
+

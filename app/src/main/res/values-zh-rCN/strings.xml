@@ -1958,7 +1958,7 @@
     <string name="theme_manage_day_seed_color">日间种子色</string>
     <string name="theme_manage_night_seed_color">夜间种子色</string>
     <string name="theme_manage_section_layout">界面布局</string>
-    <string name="theme_manage_show_discovery">发现</string>
+    <string name="theme_manage_show_discovery">书库</string>
     <string name="theme_manage_status_bar">状态栏</string>
     <string name="theme_manage_page_turn_animation">翻页动画</string>
     <string name="theme_manage_label_visibility">标签显示</string>

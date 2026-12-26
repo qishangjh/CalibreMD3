@@ -2666,7 +2666,7 @@
     <string name="theme_manage_section_container">容器</string>
     <string name="theme_manage_section_layout">介面佈局</string>
     <string name="theme_manage_section_opacity">不透明度</string>
-    <string name="theme_manage_show_discovery">顯示發現</string>
+    <string name="theme_manage_show_discovery">顯示書庫</string>
     <string name="theme_manage_status_bar">狀態欄</string>
     <string name="theme_manage_top_bar_blur_opacity">頂欄模糊不透明度</string>
     <string name="theme_manage_top_bar_blur_radius">頂欄模糊半徑</string>

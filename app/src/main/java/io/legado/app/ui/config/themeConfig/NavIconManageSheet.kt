@@ -72,7 +72,7 @@ fun NavIconManageSheet(
         ),
         NavIconDestination(
             "explore",
-            R.string.discovery,
+            R.string.library,
             settings.navIconExplore,
             settings.navIconExploreSelected,
         ),

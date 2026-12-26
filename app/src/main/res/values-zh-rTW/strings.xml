@@ -2049,7 +2049,7 @@
     <string name="theme_manage_day_seed_color">日間種子色</string>
     <string name="theme_manage_night_seed_color">夜間種子色</string>
     <string name="theme_manage_section_layout">介面佈局</string>
-    <string name="theme_manage_show_discovery">顯示發現</string>
+    <string name="theme_manage_show_discovery">顯示書庫</string>
     <string name="theme_manage_status_bar">狀態欄</string>
     <string name="theme_manage_page_turn_animation">翻頁動畫</string>
     <string name="theme_manage_label_visibility">標籤可見性</string>

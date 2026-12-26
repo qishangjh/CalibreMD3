@@ -177,3 +177,13 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 已完成 Calibre 子库只读网格 + 格式弹层：3 列网格、作者/系列/标签/格式筛选、书籍弹层只读元数据 + 格式单选 + `下载并加入书架`（默认格式仅内存记住，不回写）；`CalibreBookLauncher.prepare(book, preferredFormat)` 支持指定格式，`tools/jvm-verify` 74 例全绿。
 - 未完成：格式弹层的「已在书架/继续阅读」状态、添加来源改为弹层（当前仍跳旧 `MainRouteCalibre` 页）、同步引擎接线、Android 编译（本环境无 Android SDK，只做了 Kotlin 语法解析 + JVM 回归）。
 
+### 添加书库流程（照 CaliMob，2026-12-26）
+
+- 入口仍在书库 Tab 顶栏 `书库 ▾` → 切换弹层 → `＋ 添加书库`，改为全屏整页：
+  来源选择（OneDrive / WebDAV / Content Server / OPDS；Google Drive、Dropbox、Box、FTP/SMB、SFTP、无线设备、Audiobookshelf 置灰“即将支持”）
+  → OneDrive 走设备码登录后浏览 AppFolder 目录（`Listing folders…` → `Looking for the library…`，有 `metadata.db` 才可连接）
+  → WebDAV 表单（测试 / 连接）后同目录选择；Content Server / OPDS 表单测试后直接添加。
+- 未实现来源保持置灰；OneDrive 登录仍为设备码（未改为授权码）。
+- 设置 → 主题里导航项与“显示发现”开关文案改为书库；应用名：默认与中文为“酷阅”，英文 locale 为 KUreader。
+- 已编译 `:app:assembleAppCoreDebug` 并重签 v1+v2+v3；`tools/jvm-verify` 74 例通过。
+
