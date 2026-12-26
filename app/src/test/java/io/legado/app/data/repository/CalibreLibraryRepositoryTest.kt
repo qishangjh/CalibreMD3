@@ -1,15 +1,29 @@
 package io.legado.app.data.repository
 
+import io.legado.app.data.source.calibre.CalibreQueryRunner
 import io.legado.app.data.source.calibre.FixtureBlobStore
 import io.legado.app.data.source.calibre.JdbcCalibreQueryRunner
+import io.legado.app.data.source.calibre.WebDavRemoteException
 import io.legado.app.data.source.calibre.testResource
+import io.legado.app.domain.gateway.BlobSource
+import io.legado.app.domain.gateway.BlobStore
+import io.legado.app.domain.model.BlobEntry
+import io.legado.app.domain.model.CalibreSyncResult
 import io.legado.app.domain.model.LibFilter
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -21,12 +35,31 @@ class CalibreLibraryRepositoryTest {
 
     private val sampleRoot = testResource("calibre/sample-library")
 
-    private fun createRepository(blobs: FixtureBlobStore, cacheDir: File = temp.newFolder()) =
-        CalibreLibraryRepository(
-            blobs = blobs,
-            cacheDir = cacheDir.absolutePath,
-            openRunner = { JdbcCalibreQueryRunner(it) },
-        )
+    private fun createRepository(
+        blobs: BlobStore,
+        cacheDir: File = temp.newFolder(),
+        openRunner: (String) -> CalibreQueryRunner = { JdbcCalibreQueryRunner(it) },
+    ) = CalibreLibraryRepository(
+        blobs = blobs,
+        cacheDir = cacheDir.absolutePath,
+        openRunner = openRunner,
+    )
+
+    /** 给 metadata.db 条目注入可控 cTag，并统计 open 次数。 */
+    private class CountingBlobStore(
+        private val base: BlobStore,
+        var cTag: String? = null,
+    ) : BlobStore by base {
+        var openCount = 0
+
+        override suspend fun list(path: String): List<BlobEntry> =
+            base.list(path).map { if (it.name == "metadata.db") it.copy(cTag = cTag) else it }
+
+        override suspend fun open(path: String, range: LongRange?): BlobSource {
+            openCount++
+            return base.open(path, range)
+        }
+    }
 
     @Test
     fun `refresh then hash reuse without redundant parse`() = runBlocking {
@@ -151,6 +184,45 @@ class CalibreLibraryRepositoryTest {
 
 
     @Test
+    fun `cover maps not found to null and propagates other failures`() = runBlocking {
+        // 404（远端缺 cover.jpg）→ null，loader 可记 missing 避免反复请求
+        val base = FixtureBlobStore(sampleRoot)
+        val notFoundBlobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                if (path.endsWith("cover.jpg")) throw WebDavRemoteException(404, "远端文件不存在: $path")
+                return base.open(path, range)
+            }
+        }
+        val repo = createRepository(notFoundBlobs)
+        try {
+            assertTrue(repo.refresh().updated)
+            assertNull("404 应视为确认无封面", repo.cover(1))
+            assertNull(repo.cover(1, "Liu Cixin/Three Body (1)/cover.jpg"))
+            assertNull(repo.cover(4))
+        } finally {
+            repo.close()
+        }
+
+        // 显式 coverPath 可跳过元数据查询；非 404 失败向上抛，调用方不写 missing
+        val blobs = FixtureBlobStore(sampleRoot)
+        val repo2 = createRepository(blobs)
+        try {
+            assertTrue(repo2.refresh().updated)
+            assertNotNull(repo2.cover(1, "Liu Cixin/Three Body (1)/cover.jpg"))
+            blobs.fail = true
+            assertNull(repo2.cover(4))
+            try {
+                repo2.cover(1)
+                fail("非 404 读取失败应抛出异常")
+            } catch (e: IllegalStateException) {
+                assertTrue(e.message!!.contains("模拟网络中断"))
+            }
+        } finally {
+            repo2.close()
+        }
+    }
+
+    @Test
     fun `restoreSnapshot reopens persisted metadata without network`() = runBlocking {
         val blobs = FixtureBlobStore(sampleRoot)
         val cacheDir = temp.newFolder()
@@ -172,6 +244,338 @@ class CalibreLibraryRepositoryTest {
             assertEquals("三体", restored.findBook(1)?.title)
         } finally {
             restored.close()
+        }
+    }
+
+    @Test
+    fun `unchanged cTag and size skips metadata download`() = runBlocking {
+        val blobs = CountingBlobStore(FixtureBlobStore(sampleRoot), cTag = "v1")
+        val repo = createRepository(blobs)
+        try {
+            val first = repo.refresh()
+            assertTrue(first.updated)
+            assertEquals(1, blobs.openCount)
+
+            val second = repo.refresh()
+            assertFalse(second.updated)
+            assertTrue(second.usedCachedSnapshot)
+            assertEquals("cTag 与 size 未变化时不应重新下载 metadata.db", 1, blobs.openCount)
+            assertEquals(8, second.bookCount)
+            assertEquals(first.dbHash, second.dbHash)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `restored fingerprint skips download after restart`() = runBlocking {
+        val blobs = CountingBlobStore(FixtureBlobStore(sampleRoot), cTag = "v1")
+        val cacheDir = temp.newFolder()
+        val first = createRepository(blobs, cacheDir)
+        try {
+            assertTrue(first.refresh().updated)
+            assertEquals(1, blobs.openCount)
+        } finally {
+            first.close()
+        }
+
+        val reopened = createRepository(blobs, cacheDir)
+        try {
+            assertTrue(reopened.restoreSnapshot())
+            val result = reopened.refresh()
+            assertFalse(result.updated)
+            assertTrue(result.usedCachedSnapshot)
+            assertEquals("重启后指纹仍应命中，不重新下载", 1, blobs.openCount)
+            assertEquals(8, result.bookCount)
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun `cTag change downloads and updates fingerprint`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = CountingBlobStore(base, cTag = "v1")
+        val cacheDir = temp.newFolder()
+        val repo = createRepository(blobs, cacheDir)
+        try {
+            assertTrue(repo.refresh().updated)
+            assertEquals(1, blobs.openCount)
+
+            blobs.cTag = "v2"
+            base.overrideDbBytes = File(testResource("calibre/minimal-library"), "metadata.db").readBytes()
+            val second = repo.refresh()
+            assertTrue(second.updated)
+            assertEquals(2, blobs.openCount)
+            assertEquals(1, second.bookCount)
+            assertEquals("精简库之书", repo.findBook(11)?.title)
+            val hashText = File(cacheDir, "calibre/metadata.hash").readText()
+            assertTrue("新指纹应写入 metadata.hash: $hashText", hashText.contains("v2"))
+
+            val third = repo.refresh()
+            assertFalse(third.updated)
+            assertEquals("指纹更新后再次刷新不再下载", 2, blobs.openCount)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `list failure falls back to full download`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        var openCount = 0
+        val blobs = object : BlobStore by base {
+            override suspend fun list(path: String): List<BlobEntry> =
+                throw UnsupportedOperationException("不支持列目录")
+
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                openCount++
+                return base.open(path, range)
+            }
+        }
+        val repo = createRepository(blobs)
+        try {
+            val first = repo.refresh()
+            assertTrue(first.updated)
+            assertNull(first.error)
+            assertEquals(1, openCount)
+
+            val second = repo.refresh()
+            assertFalse(second.updated)
+            assertNull(second.error)
+            assertEquals("探测失败应退回完整下载", 2, openCount)
+            assertEquals(8, repo.books(LibFilter()).total)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `missing cTag falls back to full download`() = runBlocking {
+        val blobs = CountingBlobStore(FixtureBlobStore(sampleRoot), cTag = null)
+        val repo = createRepository(blobs)
+        try {
+            assertTrue(repo.refresh().updated)
+            val second = repo.refresh()
+            assertFalse(second.updated)
+            assertEquals("无 cTag 视为不可判，应完整下载", 2, blobs.openCount)
+            assertEquals(8, second.bookCount)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `legacy single line hash file still restores snapshot`() = runBlocking {
+        val cacheDir = temp.newFolder()
+        val dir = File(cacheDir, "calibre").apply { mkdirs() }
+        File(sampleRoot, "metadata.db").copyTo(File(dir, "metadata.db"))
+        File(dir, "metadata.hash").writeText("deadbeef")
+        val blobs = CountingBlobStore(FixtureBlobStore(sampleRoot), cTag = "v1")
+        val repo = createRepository(blobs, cacheDir)
+        try {
+            assertTrue(repo.restoreSnapshot())
+            assertEquals(8, repo.books(LibFilter()).total)
+
+            val result = repo.refresh()
+            assertTrue("旧格式指纹未知，应完整下载并替换快照", result.updated)
+            assertNull(result.error)
+            assertEquals(1, blobs.openCount)
+            val lines = File(dir, "metadata.hash").readText().trim().lines()
+            assertEquals("成功后应写成新格式三行", 3, lines.size)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `new snapshot open failure keeps previous reader`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = CountingBlobStore(base, cTag = "v1")
+        val cacheDir = temp.newFolder()
+        var calls = 0
+        var failAt = Int.MAX_VALUE
+        val repo = createRepository(
+            blobs = blobs,
+            cacheDir = cacheDir,
+            openRunner = {
+                calls++
+                if (calls == failAt) throw IllegalStateException("模拟新快照打开失败")
+                JdbcCalibreQueryRunner(it)
+            },
+        )
+        try {
+            val first = repo.refresh()
+            assertTrue(first.updated)
+            assertEquals(1, calls)
+
+            blobs.cTag = "v2"
+            base.overrideDbBytes = File(testResource("calibre/minimal-library"), "metadata.db").readBytes()
+            // 下一次刷新：第 2 次 open 打开新快照临时文件 → 让它失败
+            failAt = 2
+            val failed = repo.refresh()
+            assertFalse(failed.updated)
+            assertNotNull(failed.error)
+            assertTrue(failed.usedCachedSnapshot)
+            assertEquals(8, failed.bookCount)
+            assertEquals(first.dbHash, failed.dbHash)
+            assertEquals(8, repo.books(LibFilter()).total)
+            assertEquals("三体", repo.findBook(1)?.title)
+
+            // 磁盘快照与 hash 都应保持旧内容，重启后仍是旧书库
+            val snapshot = File(cacheDir, "calibre/metadata.db")
+            assertTrue(
+                "失败后磁盘快照应保持旧内容",
+                snapshot.readBytes().contentEquals(File(sampleRoot, "metadata.db").readBytes()),
+            )
+            assertTrue(File(cacheDir, "calibre/metadata.hash").readText().startsWith(first.dbHash))
+            val reopened = createRepository(FixtureBlobStore(sampleRoot), cacheDir)
+            try {
+                assertTrue(reopened.restoreSnapshot())
+                assertEquals(8, reopened.books(LibFilter()).total)
+                assertEquals("三体", reopened.findBook(1)?.title)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `concurrent refresh merges into single download`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val gate = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        var openCount = 0
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                openCount++
+                started.complete(Unit)
+                gate.await()
+                return base.open(path, range)
+            }
+        }
+        val repo = createRepository(blobs)
+        try {
+            val leader = async { repo.refresh() }
+            started.await()
+            val follower = async { repo.refresh() }
+            yield()
+            gate.complete(Unit)
+            val results = listOf(leader.await(), follower.await())
+            assertEquals("并发刷新应只下载一次 metadata.db", 1, openCount)
+            assertTrue(results.all { it.updated })
+            assertEquals(1, results.map { it.dbHash }.toSet().size)
+            assertTrue(results.all { it.bookCount == 8 })
+            assertEquals(8, repo.books(LibFilter()).total)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `cancelled leader releases follower instead of hanging`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val gate = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        var openCount = 0
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                openCount++
+                if (openCount == 1) {
+                    started.complete(Unit)
+                    gate.await()
+                }
+                return base.open(path, range)
+            }
+        }
+        val repo = createRepository(blobs)
+        try {
+            val leader = launch { repo.refresh() }
+            started.await()
+            val follower = async { repo.refresh() }
+            yield()
+            leader.cancel()
+            val result = withTimeout(5_000) { follower.await() }
+            assertTrue("follower 应接管并完成刷新", result.updated)
+            assertEquals(2, openCount)
+            assertEquals(8, repo.books(LibFilter()).total)
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `close during refresh prevents resurrection`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val gate = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                started.complete(Unit)
+                gate.await()
+                return base.open(path, range)
+            }
+        }
+        val cacheDir = temp.newFolder()
+        val repo = createRepository(blobs, cacheDir)
+        try {
+            val job = launch { repo.refresh() }
+            started.await()
+            repo.close()
+            gate.complete(Unit)
+            job.join()
+            assertFalse("关闭后不应被刷新复活", repo.isReady())
+            assertTrue(repo.books(LibFilter()).books.isEmpty())
+            assertFalse("关闭后不应落下新快照", File(cacheDir, "calibre/metadata.db").exists())
+
+            val again = repo.refresh()
+            assertFalse(again.updated)
+            assertNotNull(again.error)
+            assertFalse(File(cacheDir, "calibre/metadata.db").exists())
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `cancelled refresh cleans temp files`() = runBlocking {
+        val cacheDir = temp.newFolder()
+        val base = FixtureBlobStore(sampleRoot)
+        var job: Job? = null
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                val delegate = base.open(path, range)
+                return object : BlobSource {
+                    private var cancelRequested = false
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (!cancelRequested) {
+                            cancelRequested = true
+                            job?.cancel()
+                        }
+                        return delegate.read(buffer, offset, minOf(length, 4096))
+                    }
+
+                    override fun close() = delegate.close()
+                }
+            }
+        }
+        val repo = createRepository(blobs, cacheDir)
+        try {
+            val result = CompletableDeferred<CalibreSyncResult>()
+            job = launch(start = CoroutineStart.LAZY) {
+                result.complete(repo.refresh())
+            }
+            job!!.start()
+            job!!.join()
+            assertTrue("刷新协程应被取消", job!!.isCancelled)
+            assertFalse("取消不应产出刷新结果", result.isCompleted)
+            val leftovers = File(cacheDir, "calibre").listFiles().orEmpty()
+                .filter { it.name.endsWith(".tmp") || it.name.endsWith(".part") }
+            assertTrue("取消后不应残留临时文件: $leftovers", leftovers.isEmpty())
+        } finally {
+            repo.close()
         }
     }
 

@@ -9,7 +9,7 @@
   <a href="https://github.com/qishangjh/CalibreMD3/releases"><img src="https://img.shields.io/github/downloads/qishangjh/CalibreMD3/total" alt="Downloads"></a>
   <a href="https://github.com/qishangjh/CalibreMD3/blob/main/LICENSE"><img src="https://img.shields.io/github/license/qishangjh/CalibreMD3" alt="License"></a>
   <img src="https://img.shields.io/badge/平台-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/状态-Beta-orange" alt="Beta">
+  <img src="https://img.shields.io/badge/状态-1.1-green" alt="1.1">
 </p>
 
 <p align="center">
@@ -17,7 +17,8 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="#功能一览">功能一览</a> ·
   <a href="#常见问题">常见问题</a> ·
-  <a href="#路线图">路线图</a>
+  <a href="#路线图">路线图</a> ·
+  <a href="README_EN.md">English</a>
 </p>
 
 ---
@@ -36,7 +37,7 @@
 - **本地阅读**：下载后沿用 Legado 的本地书籍与阅读流程；阅读进度、书签等数据保存在客户端，不回写 Calibre。
 - **多来源入口**：将不同的 Calibre 书库来源集中在「书库」页面中管理。
 
-> **项目状态：Beta。** 核心书库浏览、来源连接、按格式下载和阅读闭环已实现，但仍有未完成能力。请查看[已知限制](#当前状态与已知限制)和 [GitHub Releases](https://github.com/qishangjh/CalibreMD3/releases) 中每个版本的说明。
+> **项目状态：1.1 正式版。** 核心书库浏览、来源连接、按格式下载和阅读闭环已稳定可用；仍有未完成能力，请查看[已知限制](#当前状态与已知限制)和 [GitHub Releases](https://github.com/qishangjh/CalibreMD3/releases) 中每个版本的说明。
 
 ## 功能一览
 
@@ -103,12 +104,12 @@
 
 ### 1. 下载与安装
 
-前往 [Releases](https://github.com/qishangjh/CalibreMD3/releases) 下载最新 Beta：
+前往 [Releases](https://github.com/qishangjh/CalibreMD3/releases) 下载最新正式版：
 
 | 安装包 | 适用场景 |
 |---|---|
-| legado-1.0.1-beta.1-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（ARM64） |
-| legado-1.0.1-beta.1-core-universal.apk | 不确定设备 ABI，或需要通用安装包时使用 |
+| legado-1.1.1227-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（ARM64） |
+| legado-1.1.1227-core-universal.apk | 不确定设备 ABI，或需要通用安装包时使用 |
 
 安装包为 **正式签名构建**（Release 变体 + R8），不是 Google Play 正式发行包；`comic` 后缀为漫画增强版（内置本地 OCR/擦除/气泡检测）。**从早期 debug 签名 Beta 升级的用户**：旧 Beta 包名为 `io.legato.kazusa.calibre.debug`，与新版 `io.github.qishangjh.kureader` 不同，两者可以并存安装、不强制卸载；但旧版里的书架、阅读进度与设置不会自动带过去，可在旧版「设置 → 备份」导出后在新版恢复，或重新添加书库来源。
 
@@ -174,7 +175,7 @@
 - 阅读进度、书签等客户端数据不会自动同步回 Calibre；跨设备阅读数据同步需依赖单独的客户端同步能力，不能等同于 Calibre 书库同步。
 - 复杂 EPUB 的显示效果取决于当前阅读器对具体 EPUB 内容和样式的支持；建议对重要书籍保留原文件并进行实际验证。
 
-Beta 版本可能出现连接、格式解析、缓存或导入问题。反馈问题时请附上应用版本、Android 版本、来源类型、复现步骤和脱敏日志；不要提交账号密码、OAuth Token、私有书库地址或个人书籍文件。
+使用中仍可能遇到连接、格式解析、缓存或导入问题。反馈问题时请附上应用版本、Android 版本、来源类型、复现步骤和脱敏日志；不要提交账号密码、OAuth Token、私有书库地址或个人书籍文件。
 
 ## 路线图
 

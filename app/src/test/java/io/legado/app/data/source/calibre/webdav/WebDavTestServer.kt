@@ -117,6 +117,7 @@ class WebDavTestServer(
                 append("</D:resourcetype>")
                 if (file.isFile) {
                     append("<D:getcontentlength>").append(file.length()).append("</D:getcontentlength>")
+                    append("<D:getetag>\"etag-").append(file.length()).append("\"</D:getetag>")
                 }
                 append("<D:getlastmodified>Mon, 01 Jan 2024 00:00:00 GMT</D:getlastmodified>")
                 append("</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")

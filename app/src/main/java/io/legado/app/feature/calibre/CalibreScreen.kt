@@ -316,7 +316,7 @@ fun CalibreRoute(
                                 book = book,
                                 loading = state.loadingBookId == book.id,
                                 sourceKey = state.activeSourceId.orEmpty(),
-                                loadCover = { viewModel.loadCover(it) },
+                                loadCover = { id, path -> viewModel.loadCover(id, path) },
                                 onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -363,7 +363,7 @@ fun CalibreRoute(
                                 book = book,
                                 loading = state.loadingBookId == book.id,
                                 sourceKey = state.activeSourceId.orEmpty(),
-                                loadCover = { viewModel.loadCover(it) },
+                                loadCover = { id, path -> viewModel.loadCover(id, path) },
                                 onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                             )
                         }
@@ -581,7 +581,7 @@ fun CalibreRoute(
                 viewModel.onIntent(CalibreIntent.DismissBookSheet)
                 if (finishOnDetailDismiss) onBack()
             },
-            loadCover = { viewModel.loadCover(it) },
+            loadCover = { id, path -> viewModel.loadCover(id, path) },
         )
     }
 
@@ -1005,11 +1005,11 @@ private fun CalibreGridCard(
     book: CalibreBookUiItem,
     loading: Boolean,
     sourceKey: String,
-    loadCover: suspend (Long) -> ImageBitmap?,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, sourceKey) {
-        value = loadCover(book.id)
+    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
+        value = loadCover(book.id, book.coverPath)
     }
     Column(
         modifier = Modifier
@@ -1044,21 +1044,13 @@ private fun CalibreGridCard(
             }
         }
         Spacer(Modifier.height(6.dp))
+        // 封面下方只保留一行「书名：作者」，作者为空时只显示书名。
         Text(
-            book.title,
+            text = if (book.author.isNotBlank()) "${book.title}：${book.author}" else book.title,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (book.author.isNotBlank()) {
-            Text(
-                book.author,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -1124,11 +1116,11 @@ private fun CalibreListRow(
     book: CalibreBookUiItem,
     loading: Boolean,
     sourceKey: String,
-    loadCover: suspend (Long) -> ImageBitmap?,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, sourceKey) {
-        value = loadCover(book.id)
+    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
+        value = loadCover(book.id, book.coverPath)
     }
     Row(
         modifier = Modifier

@@ -183,7 +183,9 @@ class WebDavBlobStore(
                 name = name,
                 isDir = isDir,
                 size = size,
-                cTag = childText(prop, "getlastmodified")?.takeIf { it.isNotBlank() },
+                // getetag 变更更可靠，缺失时退回 getlastmodified
+                cTag = childText(prop, "getetag")?.takeIf { it.isNotBlank() }
+                    ?: childText(prop, "getlastmodified")?.takeIf { it.isNotBlank() },
             )
         }
         return result
@@ -245,6 +247,7 @@ class WebDavBlobStore(
     <d:displayname/>
     <d:resourcetype/>
     <d:getcontentlength/>
+    <d:getetag/>
     <d:getlastmodified/>
   </d:prop>
 </d:propfind>"""

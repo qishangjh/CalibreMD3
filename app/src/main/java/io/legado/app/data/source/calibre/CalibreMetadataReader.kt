@@ -27,6 +27,14 @@ class CalibreMetadataReader(
 ) : AutoCloseable {
 
     private val columnsByTable: Map<String, Set<String>> by lazy { discoverSchema() }
+    @Volatile private var facetsCache: LibFacets? = null
+
+    private data class CountKey(val clause: String, val args: List<Any?>)
+    private val countCacheLock = Any()
+    private val countCache = object : LinkedHashMap<CountKey, Int>(COUNT_CACHE_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CountKey, Int>?): Boolean =
+            size > COUNT_CACHE_SIZE
+    }
 
     private fun discoverSchema(): Map<String, Set<String>> =
         KNOWN_TABLES.associateWith { table ->
@@ -48,9 +56,7 @@ class CalibreMetadataReader(
         val baseFrom = "FROM books b"
         val orderBy = buildOrderBy(filter.sort, filter.descending)
 
-        val countSql = "SELECT COUNT(*) $baseFrom ${where.clause}"
-        val countRow = runner.query(countSql, where.args).rows.firstOrNull()
-        val total = asInt(countRow?.firstOrNull())
+        val total = cachedTotal(where)
 
         val sql = "SELECT b.id $baseFrom ${where.clause} ORDER BY $orderBy LIMIT ? OFFSET ?"
         val args = where.args + listOf(filter.limit, filter.offset)
@@ -59,24 +65,63 @@ class CalibreMetadataReader(
         return LibPage(books = books, total = total, facets = facets())
     }
 
+    /** total 只与 where 条件相关；同一筛选条件翻页时复用，换筛选/搜索词才重新 COUNT。 */
+    private fun cachedTotal(where: WhereClause): Int {
+        val key = CountKey(where.clause, where.args)
+        synchronized(countCacheLock) {
+            countCache[key]?.let { return it }
+        }
+        val countSql = "SELECT COUNT(*) FROM books b ${where.clause}"
+        val countRow = runner.query(countSql, where.args).rows.firstOrNull()
+        val total = asInt(countRow?.firstOrNull())
+        synchronized(countCacheLock) {
+            countCache[key] = total
+        }
+        return total
+    }
+
     fun findBook(bookId: Long): CalibreBook? = loadBooks(listOf(bookId)).firstOrNull()
 
-    fun facets(): LibFacets = LibFacets(
-        authors = distinctValues(listOf("authors", "books_authors_link"), "name", "SELECT DISTINCT a.name FROM books_authors_link l JOIN authors a ON a.id = l.author ORDER BY a.name"),
-        series = distinctValues(listOf("series", "books_series_link"), "name", "SELECT DISTINCT s.name FROM books_series_link l JOIN series s ON s.id = l.series ORDER BY s.name"),
-        tags = distinctValues(listOf("tags", "books_tags_link"), "name", "SELECT DISTINCT t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag ORDER BY t.name"),
-        publishers = distinctValues(
-            if (hasColumn("books", "publisher")) listOf("books") else listOf("publishers", "books_publishers_link"),
-            if (hasColumn("books", "publisher")) "publisher" else "name",
-            if (hasColumn("books", "publisher")) {
-                "SELECT DISTINCT publisher FROM books WHERE publisher <> '' ORDER BY publisher"
-            } else {
-                "SELECT DISTINCT p.name FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher ORDER BY p.name"
-            },
-        ),
-        formats = distinctValues(listOf("data"), "format", "SELECT DISTINCT UPPER(format) FROM data WHERE format <> '' ORDER BY format"),
-        languages = distinctValues(listOf("languages", "books_languages_link"), "lang_code", "SELECT DISTINCT lg.lang_code FROM books_languages_link l JOIN languages lg ON lg.id = l.lang_code ORDER BY lg.lang_code"),
-    )
+    /** 只取封面路径（1 条 SQL），避免为封面走完整的 findBook 关联查询。 */
+    fun coverPath(bookId: Long): String? {
+        val pathCol = if (hasColumn("books", "path")) "path" else "''"
+        val coverCol = if (hasColumn("books", "has_cover")) "has_cover" else "0"
+        val rs = runner.query(
+            "SELECT $pathCol AS path, $coverCol AS has_cover FROM books WHERE id = ?",
+            listOf(bookId),
+        )
+        val row = rs.rows.firstOrNull() ?: return null
+        val path = sanitizePath(asString(rs.value(row, "path")))
+        val hasCover = asInt(rs.value(row, "has_cover")) == 1
+        return if (hasCover && path.isNotEmpty()) "$path/cover.jpg" else null
+    }
+
+    /** 同一快照内 facets 不变，缓存结果（含表缺失导致的空列表）。 */
+    fun facets(): LibFacets {
+        facetsCache?.let { return it }
+        val computed = LibFacets(
+            authors = distinctValues(listOf("authors", "books_authors_link"), "name", "SELECT DISTINCT a.name FROM books_authors_link l JOIN authors a ON a.id = l.author ORDER BY a.name"),
+            series = distinctValues(listOf("series", "books_series_link"), "name", "SELECT DISTINCT s.name FROM books_series_link l JOIN series s ON s.id = l.series ORDER BY s.name"),
+            tags = distinctValues(listOf("tags", "books_tags_link"), "name", "SELECT DISTINCT t.name FROM books_tags_link l JOIN tags t ON t.id = l.tag ORDER BY t.name"),
+            publishers = distinctValues(
+                if (hasColumn("books", "publisher")) listOf("books") else listOf("publishers", "books_publishers_link"),
+                if (hasColumn("books", "publisher")) "publisher" else "name",
+                if (hasColumn("books", "publisher")) {
+                    "SELECT DISTINCT publisher FROM books WHERE publisher <> '' ORDER BY publisher"
+                } else {
+                    "SELECT DISTINCT p.name FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher ORDER BY p.name"
+                },
+            ),
+            formats = distinctValues(listOf("data"), "format", "SELECT DISTINCT UPPER(format) FROM data WHERE format <> '' ORDER BY format"),
+            languages = distinctValues(listOf("languages", "books_languages_link"), "lang_code", "SELECT DISTINCT lg.lang_code FROM books_languages_link l JOIN languages lg ON lg.id = l.lang_code ORDER BY lg.lang_code"),
+        )
+        facetsCache = computed
+        return computed
+    }
+
+    private companion object {
+        const val COUNT_CACHE_SIZE = 4
+    }
 
     private fun distinctValues(requiredTables: List<String>, column: String, sql: String): List<String> {
         if (!requiredTables.all { hasTable(it) }) return emptyList()

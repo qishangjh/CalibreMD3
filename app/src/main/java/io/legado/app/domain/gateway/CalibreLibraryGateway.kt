@@ -8,8 +8,8 @@ interface CalibreLibraryGateway : MetadataProvider {
     suspend fun refresh(): CalibreSyncResult
     suspend fun findBook(bookId: Long): CalibreBook?
 
-    /** 只读封面字节（cover.jpg / OPDS 封面链接）；无封面或读取失败返回 null。 */
-    suspend fun cover(bookId: Long): ByteArray? = null
+    /** 只读封面字节（cover.jpg / OPDS 封面链接）；无封面返回 null，网络/IO 异常向上抛。 */
+    suspend fun cover(bookId: Long, coverPath: String? = null): ByteArray? = null
 
     /** 元数据快照是否已加载（搜索前用于决定是否先 refresh）。 */
     suspend fun isReady(): Boolean = true
