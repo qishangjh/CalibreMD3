@@ -1,127 +1,139 @@
-# Legado with MD3
+# 酷阅 · KUreader
 
-<p align="left">
-  <a href="https://github.com/HapeLee/legado-with-MD3">简体中文</a> ｜ 
-  <a href="https://github.com/HapeLee/legado-with-MD3/blob/main/English.md">English</a>
-</p>
+**把云盘里的 Calibre 书库变成手机上的只读书库，按需下载、加入书架、直接阅读。**
 
-## 📖 介绍
+酷阅（KUreader）是基于 [legado-with-MD3](https://github.com/HapeLee/legado-with-MD3) 改造的 Android 阅读客户端。它保留 Legado 的阅读器、TTS、漫画、有声书、书源、RSS、AI 等全部能力，同时以「书库」为主线，重做了一套 **Calibre 云书库只读接入** 流程：直接在手机上浏览云盘里的 Calibre 书库，选格式下载并加入书架，**`metadata.db` 永不写回**。
 
-**Legado with MD3** 是基于开源项目 [阅读 (Legado)](https://github.com/gedoor/legado) 开发的 Material
-Design 3 风格重构版本。
-
-本项目在对 UI 进行重绘的基础上，加入了多项分支独有功能，并正在逐步从传统 View 迁移至 Jetpack Compose
-框架，目标是提供更加现代、流畅且一致的阅读体验。
+- 应用名：酷阅（英文 locale 下为 KUreader）
+- 包名：`io.legato.kazusa.calibre`（debug 变体附带 `.debug` 后缀，可与官方 Legado 共存）
+- 系统要求：Android 8.0+（minSdk 26），targetSdk 37
 
 ---
 
-## ✨ 分支特性
+## 核心定位
 
-相比于官方版本，本项目具有以下独有特性：
-
-* **全新主题：** 全新 Material Design 3 设计界面，支持 **预测性返回手势** 与 **共享元素动画**。
-* **阅读界面：** 更加个性化的阅读界面与菜单配置。
-* **阅读记录：** 提供详尽的阅读记录，支持 **时间轴** 与 **章节维度** 统计。
-* **体验增强：** 更健全的 **漫画阅读** 、 **有声书** 与 **发现** 等界面体验。
-* **书架布局：** 更多的书架布局选择，针对 **平板端** 进行了专门的界面优化。
-* **实用功能：** 新增书籍备注、智能伴生分组（自动归类已读/未读），支持**手柄**上下**翻页**。
+| 维度 | 约定 |
+|---|---|
+| **只读** | 云书库只读取 `metadata.db` 与格式文件，不提供任何元数据编辑、改标签、删除云端书籍的入口 |
+| **单向** | 数据流只有「云端 → 本地 → 书架」：选目录、选格式、下载、导入、打开阅读 |
+| **一本书多格式** | 同一本书可列出 EPUB / MOBI / AZW3 / PDF / TXT 等多种格式，按需单选；格式选择只记在本机，缓存按格式分别落地 |
+| **不写回** | 阅读进度、标注、笔记留在 Legado 本地，不回写 Calibre |
+| **书库为主线** | 底部「发现」Tab 升级为「书库」：内置「发现」子书库 + 用户添加的 Calibre 书库，顶栏标题随所选子书库切换，点击 `▾` 切换或添加书库 |
 
 ---
 
-## 🛠️ 核心功能
+## 已实现功能（2026-12-26）
 
-1. **多格式支持：** 支持本地 TXT、EPUB 阅读，智能扫描本地文件。
-2. **高度自定义：** 切换字体、背景、行距、段距、加粗、简繁转换等。
-3. **净化替换：** 强力去除广告，替换正文内容。
-4. **翻页模式：** 覆盖、仿真、滑动、滚动等多种模式随心切换。
-5. **完全开源：** 无广告，持续迭代优化。
+### 书库 Tab 与子书库
+
+- 底部导航：`首页 / 书架 / 书库 / RSS / 我的`；原发现页完整保留为书库 Tab 的内置子书库「发现」
+- 顶栏标题跟随当前子书库变化（`发现`、各 Calibre 来源名），点击标题弹出切换书库弹层
+- 子书库选择会持久化；来源被删除后自动回到「发现」
+- 切换弹层里可删除书库（只删本地配置与缓存，不动云端）
+
+### 添加书库（对齐 CaliMob 的 Add your books 流程）
+
+入口：书库 Tab 顶栏 `▾` → 切换书库弹层 → `＋ 添加 Calibre 书库`
+
+1. **选择添加方式**（整页）
+   - 连接 Calibre 书库：OneDrive、WebDAV / Nextcloud、Calibre 服务器、OPDS
+   - Google Drive、Dropbox、Box、FTP / SMB、SFTP、无线设备、Audiobookshelf 置灰「即将支持」
+2. **OneDrive**：设备码授权（`Files.ReadWrite.All` 全盘访问）→ `连接中…` → `正在列出文件夹…` → `正在寻找书库…`（探测 `metadata.db`）→ 目录里存在 `metadata.db` 才可点「连接」
+3. **WebDAV / Nextcloud**：地址 + 账号密码 → `测试` / `连接` → 同样的目录选择与 `metadata.db` 探测
+4. **Calibre 服务器**：地址 + 可选账号（自动走 `/opds` 与 `/get`，支持 Basic / Digest）→ `测试` / `连接`
+5. **OPDS**：完整 feed 地址 + 可选账号 → `测试` / `连接`
+6. 任一步可取消 / 返回；30 秒超时提示「连接太慢，请重试」
+
+### 只读书库与格式弹层
+
+- 3 列只读网格：封面占位、书名、作者；搜索 + 作者 / 系列 / 标签 / 格式筛选下拉
+- 点书弹出格式弹层：只读元数据（作者、出版社、系列卷序、标签、简介）+ 格式单选（显示大小）+ `下载并加入书架`
+- 下载后经 Legado 导入链路入书架并直接打开阅读器；重复打开命中缓存
+- 空态 / 加载中 / 加载更多 / 错误提示
+
+### 保留的 Legado 能力
+
+- 多格式本地阅读（TXT / EPUB / 漫画等）、高度自定义排版、净化替换、多种翻页模式
+- 阅读记录、书签批注、分组与智能分类
+- 书源、RSS、主题、TTS、有声书、AI 相关模块（沿用上游）
+- 主题风格精简为 **Material Design**（Android 14+ 可用时保留 COUI），已移除 Miuix / Mochi / Oxygen 选项并自动回退 Material
+
+### 尚未完成 / 已知限制
+
+- 封面仍为书名首字占位（`coverPath` 已带出，未接缓存渲染）
+- 排序菜单（标题 / 作者 / 时间 / 系列 / 评分）查询层已支持，UI 未暴露
+- 格式弹层统一显示「下载并加入书架」，暂未区分「已在书架 / 继续阅读」
+- 只做逐本按需下载，未做整库批量下载 / 后台同步
+- 「即将支持」的来源尚未实现；CaliWeb 账号体系不提供
+- 同步内核（三方基线、冲突、回收站）已移植并单测，但按最终产品口径 **只读单向**，未接入 UI
 
 ---
 
 ## 从源码构建
 
-首次检出后运行 `git submodule update --init modules/miuix modules/coui modules/mochi`。使用 JDK 21、Python 3.11+，在 `local.properties` 配置 `sdk.dir` 或设置 `ANDROID_HOME`，安装 Android 36、37.0、37.1 平台后执行：
+首次检出后初始化子模块：
+
+```shell
+git submodule update --init modules/miuix modules/coui modules/mochi
+```
+
+环境：JDK 21、Python 3.11+、Android SDK（platforms `android-36`、`android-37.0`、`android-37.2`，build-tools `37.0.0`；在 `local.properties` 配 `sdk.dir` 或设置 `ANDROID_HOME`）。先构建 UI fork：
 
 ```shell
 python scripts/prepare-ui-forks.py
+# 或指定路径：python scripts/prepare-ui-forks.py --java-home '<JDK>' --gradle-user-home '<Gradle>'
 ```
 
-如果 JDK 或 Gradle 用户目录不在默认位置，可显式指定且无需修改全局环境：
+然后构建 APK（注意 OneDrive 访问模式）：
 
-```powershell
-python scripts/prepare-ui-forks.py --java-home '<JDK 目录>' --gradle-user-home '<Gradle 用户目录>'
+```shell
+./gradlew :app:assembleAppCoreDebug -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access
 ```
 
-未传参数时，脚本分别回退到 `JAVA_HOME`、`GRADLE_USER_HOME`；对应变量缺失或为空时，由 Gradle Wrapper 使用 `PATH` 和默认 Gradle 用户目录。
+- `CALIBRE_ONEDRIVE_ACCESS_MODE`：`full-access`（推荐，可浏览整个 OneDrive 选择 Calibre 文件夹）或 `app-folder`（仅 App 专用目录）
+- `CALIBRE_ONEDRIVE_CLIENT_ID`：可选自定义 Entra 应用 ID；不填时个人账号使用内置公开客户端（设备码登录，无需回调地址）；工作 / 学校账号必须填写自己的客户端 ID，并配 `CALIBRE_ONEDRIVE_ACCOUNT_TYPE=work-school`
+- 产物在 `app/build/outputs/apk/appCore/debug/`（`arm64-v8a`、`armeabi-v7a`、`universal`）
+- debug 包使用调试证书，若之前装过其他证书签名的同包名包，需先卸载
 
-这会将固定提交的 COUI、Mochi 构建到本项目 `build/ui-forks/maven`，随后可照常运行 Gradle；Miuix 继续通过 `includeBuild` 编译。GitHub 的验证、Release 和手动 APK 工作流自动执行相同步骤，不需要 Maven 发布凭据。具体更新流程见 [UI fork 构建说明](docs/dev/ui-fork-builds.md)。
+JVM 验证工程（不依赖 Android SDK）：
 
-## 💬 交流
+```shell
+cd tools/jvm-verify && gradle test
+```
 
-* **Telegram 群组：** [Legado with MD3](https://t.me/materado)
-* **版本发布：**
-  最新版本会自动发布至群组，也可在 [GitHub Releases](https://github.com/HapeLee/legado-with-MD3/releases)
-  下载。
+当前 75 个用例全部通过（元数据内核、来源管理、OneDrive / WebDAV / OPDS 解析、同步内核等）。
+
+> 构建若遇 KSP 增量缓存报 `JsonDecodingException`，删除 `app/build/kspCaches` 与 `app/build/generated/ksp` 后重跑即可。
 
 ---
 
-## ❤️ 致谢
+## 目录速览（本仓库新增 / 改造部分）
 
-感谢以下优秀开源项目提供的灵感与技术支持：
+| 路径 | 说明 |
+|---|---|
+| `app/src/main/java/io/legado/app/feature/library/` | 书库 Tab 容器（子书库切换）、添加书库整页流程 `AddLibraryScreen` / `LibraryAddViewModel` |
+| `app/src/main/java/io/legado/app/feature/calibre/` | 只读网格、筛选、格式弹层、`CalibreViewModel` / `CalibreScreen` |
+| `app/src/main/java/io/legado/app/data/source/calibre/` | `metadata.db` 只读内核、OneDrive / WebDAV / OPDS 适配器、目录列举、书库下载器、同步内核 `sync/` |
+| `app/src/main/java/io/legado/app/data/repository/` | `CalibreSourceManager`（多来源、无默认来源）、`CalibreLibraryRepository`、来源运行时工厂 |
+| `app/src/main/java/io/legado/app/di/calibreModule.kt` | 书库相关 Koin 绑定 |
+| `docs/dev/calibre-md3/` | 项目书、全来源方案、同步引擎设计 |
+| `PATCHES.md` | 对上游代码的改动登记（含文件与原因） |
+| `HANDOFF.md` | 当前进度与交接说明 |
+| `tools/jvm-verify/` | 纯 JVM 单测工程 |
 
-* [gedoor/legado](https://github.com/gedoor/legado) (这个项目最吊的老爹)
-* [Luoyacheng/legado](https://github.com/Luoyacheng/legado) (提供了更多的扩展功能)
-* [rimvoid/legado](https://github.com/rimvoid/legado) (提供了更多的扩展功能)
-* [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit) (使用 Compose 复刻和优化 ColorOS 17 UI 风格的UI库)
-* [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (使用 Compose 复刻和优化 HyperOS 4 UI 风格的UI库)
-* [feice11/mochi-compose](https://github.com/feice11/mochi-compose) (软、弹、跟手的 Jetpack Compose 组件库)
-* [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (适用于 Compose Multiplatform 的可自定义 Liquid Glass 特效库)
-* [komikku-app/komikku](https://github.com/komikku-app/komikku) (提供了界面灵感与漫画相关实现参考)
-* [FoedusProgramme/Gramophone](https://github.com/FoedusProgramme/Gramophone) (提供了界面灵感)
-* [jordond/MaterialKolor](https://github.com/jordond/MaterialKolor) (基于 Jetpack Compose
-  优秀的取色实现)
-* [Calvin-LL/Reorderable](https://github.com/Calvin-LL/Reorderable) (基于 Jetpack Compose
-  优秀的拖动排序实现)
-* 以及更多开源项目...
+---
 
-## ⚠️ 用户协议与免责声明
+## 致谢与来源
 
-> **【特别提示】**
-> 在下载、安装或使用本软件前，请您务必仔细阅读并充分理解本协议及免责声明的全部内容。您一旦下载、安装或使用本软件，即视为已阅读、理解并同意接受本声明的全部内容。
-> 联系方式：kudomagaz@gmail.com
+- 上游：[HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)，基于 [gedoor/legado](https://github.com/gedoor/legado) 的 Material Design 3 重构分支
+- Calibre 同步内核参考：[qishangjh/Calibre-Cloud-Format-Sync](https://github.com/qishangjh/Calibre-Cloud-Format-Sync)（Python Calibre 插件，三方同步算法来源）
+- 交互流程参考：CaliMob（仅做静态分析与交互对齐，未使用其代码、字体、图标或截图素材）
+- UI 组件与工具：COUI-Kit、Miuix、Mochi、AndroidLiquidGlass、MaterialKolor、Reorderable 等（见上游致谢）
+- 其它上游致谢（Luoyacheng/legado、rimvoid/legado、komikku、Gramophone 等）保持原样
 
-### 一、软件性质说明
+## 免责声明与许可
 
-1. 本软件是一款用户可配置的本地化网页内容浏览工具，提供网页访问、内容解析、文本提取、阅读排版与数据管理等技术功能。
-2. 本软件默认状态下不预置、不内置、不提供任何第三方网站内容、数据资源或解析规则。
-3. 本软件开发者不提供任何内容运营、内容存储、内容发布或内容传播服务。
-4. 用户可基于自身需求，自行配置或导入第三方规则，以实现对公开网页内容的个性化浏览与处理。
-
-### 二、用户行为与规则说明
-
-1. 用户可自行创建、编辑、导入或使用第三方分享的解析规则（以下简称"规则"）。
-2. 相关规则仅用于定义网页内容的获取、提取与显示方式，其来源、合法性、准确性与适用性均由用户自行判断并承担责任。
-3. 用户使用规则访问第三方网站时，相关网络请求由用户设备直接向目标网站发起并接收数据。本软件仅提供本地解析与展示能力，不对第三方网站内容进行修改、编辑或再分发。
-4. 用户应遵守所在地法律法规、网络安全要求以及相关网站的服务协议与版权规范，不得利用本软件从事侵犯知识产权、非法传播、未授权数据获取、破坏网络服务或其他违法违规行为。
-
-### 三、第三方内容与社区说明
-
-1. 任何由第三方建立或维护的规则分享平台、论坛、交流群组、网站或其他社区，均属于独立运营的第三方平台，与本软件开发者无隶属关系。
-2. 开发者不参与第三方规则、内容或社区的制作、发布、运营、维护与传播行为，亦不对相关内容承担主动审查义务。
-3. 用户因使用第三方规则或访问第三方网站而产生的风险，包括但不限于版权纠纷、数据安全风险、网络访问风险或其他法律风险，应由相关行为主体依法承担相应责任。
-
-### 四、隐私与数据说明
-
-1. 本软件主要功能运行于用户本地设备，不设立用于提供网页内容服务的自有内容服务器。
-2. 本软件不会主动收集、上传或存储用户的阅读内容、规则列表、浏览记录或其他个人隐私数据。
-3. 为提升软件稳定性与兼容性，本软件可能集成第三方统计或崩溃分析服务（如 Firebase Crashlytics
-   等），用于收集匿名化的崩溃日志、性能信息及基础设备信息。
-4. 部分网络、存储或同步权限，仅用于实现用户主动启用的本地备份、WebDAV 同步或跨设备数据同步等功能。
-
-### 五、知识产权保护
-
-1. 开发者尊重并保护知识产权权利人的合法权益，并反对任何侵犯著作权、商标权或其他合法权益的行为。
-2. 用户应确保其使用本软件获取、处理或访问相关内容的行为符合适用法律法规及权利要求。
-3. 若权利人认为某些第三方规则存在涉嫌侵权情形，可依法向相关内容实际托管方主张权利。
-4. 权利人亦可向开发者提交包含身份证明、权属证明、具体规则信息及相关说明的有效通知。开发者将在合理技术能力范围内，对涉嫌违规规则采取必要处理措施。
-
+- 本仓库是 legado-with-MD3 的修改版，按 **GNU General Public License v3.0** 发布，完整条款见 [LICENSE](LICENSE)
+- 本软件不预置、不提供任何第三方网站内容或书源规则；书源、OPDS 地址、云盘书库等均由用户自行配置，使用时应遵守所在地法律法规与相关服务条款
+- 云书库功能仅读取用户自有书库并下载格式文件，不修改、不回写 `metadata.db`；`Files.ReadWrite.All` 权限由 Microsoft Graph 授予，应用实际只执行读取与下载
+- OneDrive 凭证由 Android Keystore 加密保存在本机，不随仓库或构建产物分发
