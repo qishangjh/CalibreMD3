@@ -1044,21 +1044,13 @@ private fun CalibreGridCard(
             }
         }
         Spacer(Modifier.height(6.dp))
+        // 封面下方只保留一行「书名：作者」，作者为空时只显示书名。
         Text(
-            book.title,
+            text = if (book.author.isNotBlank()) "${book.title}：${book.author}" else book.title,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (book.author.isNotBlank()) {
-            Text(
-                book.author,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
