@@ -79,6 +79,7 @@ fun ExploreMainRoute(
     onOpenSearch: (String) -> Unit,
     onBookClick: (SearchBook, String?) -> Unit,
     onTitleClick: (() -> Unit)? = null,
+    headerTitle: String? = null,
     viewModel: ExploreMainViewModel = koinViewModel(),
     sourceViewModel: ExploreViewModel = koinViewModel(),
 ) {
@@ -219,14 +220,12 @@ fun ExploreMainRoute(
                                 subtitle = selectedSource?.name,
                                 actions = exploreTopBarActions,
                                 onTitleClick = onTitleClick,
+                                title = headerTitle,
                             )
                         } else {
                             GlassMediumFlexibleTopAppBar(
-                                title = if (onTitleClick != null) {
-                                    stringResource(R.string.library) + " ▾"
-                                } else {
-                                    stringResource(R.string.discovery)
-                                },
+                                title = (headerTitle ?: stringResource(R.string.discovery)) +
+                                    if (onTitleClick != null) " ▾" else "",
                                 subtitle = selectedSource?.name,
                                 scrollBehavior = scrollBehavior,
                                 actions = exploreTopBarActions,
@@ -274,6 +273,7 @@ fun ExploreMainRoute(
                                 pageIndex = mainPageIndex,
                                 subtitle = sourceState.selectedGroup.ifEmpty { allGroupLabel },
                                 onTitleClick = onTitleClick,
+                                title = headerTitle,
                                 actions = {
                                     TopBarActionButton(
                                         onClick = {
@@ -328,11 +328,8 @@ fun ExploreMainRoute(
                             )
                         } else {
                             DynamicTopAppBar(
-                                title = if (onTitleClick != null) {
-                                    stringResource(R.string.library) + " ▾"
-                                } else {
-                                    stringResource(R.string.discovery)
-                                },
+                                title = (headerTitle ?: stringResource(R.string.discovery)) +
+                                    if (onTitleClick != null) " ▾" else "",
                                 subtitle = sourceState.selectedGroup.ifEmpty { allGroupLabel },
                                 onTitleClick = onTitleClick,
                                 state = sourceState,

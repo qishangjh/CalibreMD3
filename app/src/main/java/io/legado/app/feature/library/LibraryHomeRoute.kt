@@ -68,6 +68,9 @@ fun LibraryHomeRoute(
 
     val openSwitcher: () -> Unit = { showSwitcher = true }
     val selectedCalibreId = state.selectedId.takeIf { it != LIBRARY_BUILTIN_EXPLORE }
+    val currentTitle = state.items.firstOrNull { it.id == state.selectedId }?.let { item ->
+        if (item.isCalibre) item.title.ifBlank { "书库" } else "发现"
+    } ?: "发现"
 
     if (selectedCalibreId != null) {
         CalibreRoute(
@@ -76,6 +79,7 @@ fun LibraryHomeRoute(
             embedded = true,
             onTitleClick = openSwitcher,
             requestedSourceId = selectedCalibreId,
+            headerTitle = currentTitle,
         )
     } else {
         ExploreMainRoute(
@@ -85,6 +89,7 @@ fun LibraryHomeRoute(
             onOpenSearch = onOpenSearch,
             onBookClick = onBookClick,
             onTitleClick = openSwitcher,
+            headerTitle = currentTitle,
         )
     }
 

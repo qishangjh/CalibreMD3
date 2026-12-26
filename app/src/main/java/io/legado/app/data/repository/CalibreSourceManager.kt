@@ -13,7 +13,7 @@ import java.util.UUID
 
 /**
  * 多书库管理器：持有来源配置列表、当前选中项与唯一的活动运行时。
- * 首次启动若没有任何配置，自动补一个默认 OneDrive 书库，保持 M0 行为不回归。
+ * 首次启动不预置来源（旧版本自动种的 onedrive-default 占位来源会在 init 时清理）。
  */
 class CalibreSourceManager(
     private val store: LibrarySourceStore,
@@ -175,17 +175,17 @@ class CalibreSourceManager(
         config
     }
 
-    /** 删除来源只影响本地配置；删空时回退到默认 OneDrive 书库。 */
+    /** 删除来源只影响本地配置；删空后 sources 为空。 */
     suspend fun remove(id: String): Boolean = mutex.withLock {
         initLocked()
         val current = _sources.value
         if (current.none { it.id == id }) return@withLock false
-        val next = current.filterNot { it.id == id }.ifEmpty { listOf(DEFAULT_ONEDRIVE_SOURCE) }
+        val next = current.filterNot { it.id == id }
         store.saveAll(next)
         _sources.value = next
         runCatching { secrets.remove(id) }
         if (_activeId.value == id) {
-            val nextActive = next.first().id
+            val nextActive = next.firstOrNull()?.id
             _activeId.value = nextActive
             store.saveActiveId(nextActive)
             invalidateRuntimeLocked()
@@ -200,12 +200,13 @@ class CalibreSourceManager(
     private suspend fun initLocked() {
         if (initialized) return
         initialized = true
-        val loaded = store.loadAll().ifEmpty {
-            listOf(DEFAULT_ONEDRIVE_SOURCE).also { store.saveAll(it) }
-        }
+        val raw = store.loadAll()
+        // 旧版本会自动种一个 onedrive-default 占位来源；现在全部由用户添加，迁移时清掉。
+        val loaded = raw.filterNot { it.id == DEFAULT_ONEDRIVE_ID }
+        if (loaded.size != raw.size) store.saveAll(loaded)
         _sources.value = loaded
         val storedActive = store.loadActiveId()
-        val active = storedActive?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.first().id
+        val active = storedActive?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id
         _activeId.value = active
         if (storedActive != active) store.saveActiveId(active)
     }
@@ -225,12 +226,7 @@ class CalibreSourceManager(
     private fun normalizeRoot(path: String): String = path.trim().trim('/')
 
     companion object {
+        /** 旧版本自动创建的占位来源 id；仅用于 init 迁移时清理。 */
         const val DEFAULT_ONEDRIVE_ID = "onedrive-default"
-
-        val DEFAULT_ONEDRIVE_SOURCE = LibrarySourceConfig(
-            id = DEFAULT_ONEDRIVE_ID,
-            displayName = "OneDrive",
-            type = LibrarySourceType.ONEDRIVE,
-        )
     }
 }

@@ -57,42 +57,57 @@ class CalibreSourceManagerTest {
     }
 
     @Test
-    fun `first init seeds default onedrive and reuses runtime`() = runBlocking {
+    fun `first init starts empty and added source reuses runtime`() = runBlocking {
         val store = InMemoryLibrarySourceStore()
         val secrets = InMemoryLibrarySecretStore()
         val factory = FakeFactory(temp.newFolder())
         val manager = CalibreSourceManager(store, secrets, factory, newId = { "id-1" })
 
         manager.init()
-        assertEquals(
-            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
-            manager.sources.value.map { it.id },
-        )
-        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, manager.activeId.value)
-        assertEquals(
-            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
-            store.loadAll().map { it.id },
-        )
-        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, store.loadActiveId())
+        assertTrue(manager.sources.value.isEmpty())
+        assertNull(manager.activeId.value)
+        assertNull(manager.activeRuntime())
 
+        val config = manager.addWebDav("lib", "https://dav.example.com", "", "", "")
+        assertTrue(manager.select(config.id))
         val first = manager.activeRuntime()
         assertNotNull(first)
         val second = manager.activeRuntime()
         assertSame(first, second)
-        assertEquals(listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID), factory.created)
+        assertEquals(listOf(config.id), factory.created)
+    }
+
+    @Test
+    fun `legacy default onedrive source is dropped on init`() = runBlocking {
+        val legacy = LibrarySourceConfig(
+            CalibreSourceManager.DEFAULT_ONEDRIVE_ID,
+            "OneDrive",
+            LibrarySourceType.ONEDRIVE,
+        )
+        val store = InMemoryLibrarySourceStore(
+            initial = listOf(legacy),
+            activeId = CalibreSourceManager.DEFAULT_ONEDRIVE_ID,
+        )
+        val manager = CalibreSourceManager(store, InMemoryLibrarySecretStore(), FakeFactory(temp.newFolder()))
+
+        manager.init()
+        assertTrue(manager.sources.value.isEmpty())
+        assertNull(manager.activeId.value)
+        assertNull(store.loadActiveId())
+        assertTrue(store.loadAll().isEmpty())
     }
 
     @Test
     fun `existing configs and active selection are restored`() = runBlocking {
         val saved = listOf(
-            CalibreSourceManager.DEFAULT_ONEDRIVE_SOURCE,
+            LibrarySourceConfig("webdav-a", "备用", LibrarySourceType.WEBDAV, baseUrl = "https://a.example.com"),
             LibrarySourceConfig("webdav-x", "家里", LibrarySourceType.WEBDAV, baseUrl = "https://dav.example.com"),
         )
         val store = InMemoryLibrarySourceStore(saved, activeId = "webdav-x")
         val manager = CalibreSourceManager(store, InMemoryLibrarySecretStore(), FakeFactory(temp.newFolder()))
 
         manager.init()
-        assertEquals(listOf("onedrive-default", "webdav-x"), manager.sources.value.map { it.id })
+        assertEquals(listOf("webdav-a", "webdav-x"), manager.sources.value.map { it.id })
         assertEquals("webdav-x", manager.activeId.value)
         assertEquals("webdav-x", manager.activeRuntime()?.config?.id)
     }
@@ -126,13 +141,12 @@ class CalibreSourceManagerTest {
         assertEquals("secret", secrets.get(config.id))
         assertTrue(store.loadAll().any { it.id == config.id })
 
-        val defaultRuntime = manager.activeRuntime()
-        assertNotNull(defaultRuntime)
+        assertNull(manager.activeRuntime())
         assertTrue(manager.select(config.id))
         val webDavRuntime = manager.activeRuntime()
         assertNotNull(webDavRuntime)
         assertEquals(config.id, webDavRuntime!!.config.id)
-        assertTrue(factory.closed.contains(CalibreSourceManager.DEFAULT_ONEDRIVE_ID))
+        assertEquals(listOf(config.id), factory.created)
         assertEquals(config.id, store.loadActiveId())
     }
 
@@ -198,7 +212,7 @@ class CalibreSourceManagerTest {
     }
 
     @Test
-    fun `remove active source clears secret and falls back to default`() = runBlocking {
+    fun `remove active source clears secret and leaves empty list`() = runBlocking {
         val store = InMemoryLibrarySourceStore()
         val secrets = InMemoryLibrarySecretStore()
         val factory = FakeFactory(temp.newFolder())
@@ -209,21 +223,12 @@ class CalibreSourceManagerTest {
         assertNotNull(manager.activeRuntime())
 
         assertTrue(manager.remove(config.id))
-        assertEquals(
-            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
-            manager.sources.value.map { it.id },
-        )
-        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, manager.activeId.value)
+        assertTrue(manager.sources.value.isEmpty())
+        assertNull(manager.activeId.value)
+        assertNull(manager.activeRuntime())
         assertNull(secrets.get(config.id))
         assertTrue(factory.closed.contains(config.id))
         assertFalse(store.loadAll().any { it.id == config.id })
-
-        // 删除最后一个默认来源时仍保留一个默认来源，不出现空书库配置
-        assertTrue(manager.remove(CalibreSourceManager.DEFAULT_ONEDRIVE_ID))
-        assertEquals(
-            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
-            manager.sources.value.map { it.id },
-        )
         assertFalse(manager.remove("not-exists"))
     }
 }

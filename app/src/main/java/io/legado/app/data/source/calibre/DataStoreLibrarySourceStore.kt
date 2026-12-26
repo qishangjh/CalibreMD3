@@ -16,7 +16,7 @@ import java.io.IOException
 
 private val Context.calibreLibraryDataStore: DataStore<Preferences> by preferencesDataStore(name = "calibre_library_sources")
 
-/** 书库来源列表与当前选中项存 DataStore；配置损坏时退化为空列表（由 Manager 重建默认来源）。 */
+/** 书库来源列表与当前选中项存 DataStore；配置损坏时退化为空列表。 */
 class DataStoreLibrarySourceStore(context: Context) : LibrarySourceStore {
 
     private val dataStore = context.applicationContext.calibreLibraryDataStore

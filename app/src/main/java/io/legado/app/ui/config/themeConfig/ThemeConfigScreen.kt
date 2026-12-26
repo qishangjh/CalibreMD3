@@ -208,15 +208,14 @@ fun ThemeConfigScreen(
                     SearchableSetting("theme.compose_engine") {
                         val couiSupported = ThemeResolver.isCouiSupported()
                         val coui = ThemeResolver.COMPOSE_ENGINE_COUI
-                        val selectedValue = if (appShell.composeEngine.equals(coui, ignoreCase = true)) {
-                            if (couiSupported) coui else "material"
+                        val selectedValue = if (couiSupported && appShell.composeEngine.equals(coui, ignoreCase = true)) {
+                            coui
                         } else {
-                            appShell.composeEngine
+                            "material"
                         }
                         val entries = stringArrayResource(R.array.composeEngine) +
-                            (if (couiSupported) "COUI" else stringResource(R.string.coui_theme_requires_android_14)) +
-                            stringResource(R.string.oxygen_ui_engine)
-                        val values = stringArrayResource(R.array.composeEngine_value) + arrayOf(coui, "oxygen")
+                            (if (couiSupported) "COUI" else stringResource(R.string.coui_theme_requires_android_14))
+                        val values = stringArrayResource(R.array.composeEngine_value) + arrayOf(coui)
                         DropdownListSettingItem(
                             title = stringResource(R.string.compose_engine),
                             selectedValue = selectedValue,

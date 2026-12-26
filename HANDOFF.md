@@ -187,3 +187,11 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 设置 → 主题里导航项与“显示发现”开关文案改为书库；应用名：默认与中文为“酷阅”，英文 locale 为 KUreader。
 - 已编译 `:app:assembleAppCoreDebug` 并重签 v1+v2+v3；`tools/jvm-verify` 74 例通过。
 
+### 2026-12-26 后续：书库细节收尾
+
+- OneDrive 构建切到 `full-access`（`-PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access`，client id 仍用内置公开值）；全盘模式 token 用独立 key，首次会重新走设备码。
+- 移除切换书库里的默认 OneDrive（旧 `onedrive-default` 在 init 时清理）。
+- 书库顶栏标题跟随子书库：发现 / 各 Calibre 来源显示名（`LibraryHomeRoute` → `headerTitle` → chrome.title / 自绘顶栏）。
+- 主题风格下拉只剩 Material Design（+ Coui 若可用）；旧 oxygen/miuix/mochi 配置回退 Material。
+- 构建前若 KSP 增量缓存报 JsonDecodingException，删除 `app/build/kspCaches` 与 `app/build/generated/ksp` 后重跑。
+

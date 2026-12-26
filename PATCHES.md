@@ -138,3 +138,18 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `ui/config/themeConfig/NavIconManageSheet.kt` | 导航图标管理里 Explore 项文案 `R.string.discovery` → `R.string.library` |
 | `res/values*/strings.xml` | `theme_manage_show_discovery` → 书库 / 顯示書庫 / Show Library；`app_name` 默认（非英文）改“酷阅 / 酷阅·A”，新增 `values-en` 覆盖 `KUreader / KUreader·A`；debug overlay 同步（`debug/res/values` 默认酷阅，新增 `debug/res/values-en`） |
 
+## M5-F · 去掉默认 OneDrive、书库顶栏动态标题、精简主题风格（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `data/repository/CalibreSourceManager.kt` | 首次初始化不再种 `onedrive-default`，init 时清理旧数据里的该占位来源；`remove()` 不再兜底重建；无来源时 `activeId=null` |
+| `feature/library/LibraryHomeRoute.kt` | 按当前子书库计算 `currentTitle`（发现 / 来源显示名）并传给两处子页 |
+| `feature/explore/ExploreMainRoute.kt` | 新增 `headerTitle`，透传给顶栏 chrome 与两处自绘顶栏 |
+| `feature/calibre/CalibreScreen.kt` | 新增 `headerTitle`，嵌入时顶栏标题显示来源名，副标题固定“Calibre 书库 · 只读” |
+| `ui/main/MainPagerTopBar.kt` | `MainPagerPageChrome` 新增 `title`，横划顶栏优先用页面标题 |
+| `res/values/arrays.xml`、`values-zh-rCN/arrays.xml`、`values/array_values.xml` | `composeEngine` / `composeEngine_value` 仅保留 Material Design |
+| `ui/config/themeConfig/ThemeConfigScreen.kt` | 主题风格下拉去掉 Oxygen 附加项；历史非 Coui 值统一显示 material |
+| `ui/theme/ThemeResolver.kt` | oxygen / miuix / mochi 已保存值统一回退 Material |
+| `feature/library/LibraryAddViewModel.kt` | 移除 full-access 的 client id 拦截（同源插件确认内置 client id 支持全盘，且本次以 `-PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access` 构建） |
+| `app/src/test/.../CalibreSourceManagerTest.kt` | 按“无默认来源”重写 4 个用例并补 1 个迁移用例（jvm-verify 79 例） |
+

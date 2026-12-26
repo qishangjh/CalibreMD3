@@ -98,6 +98,7 @@ fun CalibreRoute(
     embedded: Boolean = false,
     onTitleClick: (() -> Unit)? = null,
     requestedSourceId: String? = null,
+    headerTitle: String? = null,
     viewModel: CalibreViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -281,7 +282,8 @@ fun CalibreRoute(
             MainPagerPageChromeEffect(
                 host = pagerTopBarHost,
                 pageIndex = mainPageIndex,
-                subtitle = state.activeSourceName?.let { "Calibre · $it · 只读" } ?: "Calibre 书库 · 只读",
+                subtitle = "Calibre 书库 · 只读",
+                title = headerTitle,
                 actions = {
                     TopBarActionButton(
                         onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
@@ -296,8 +298,8 @@ fun CalibreRoute(
             // 默认引擎/未开启横划顶栏时没有主壳顶栏，这里自绘一条，保持「点顶栏切换书库」可用。
             Column(modifier = Modifier.fillMaxSize()) {
                 GlassMediumFlexibleTopAppBar(
-                    title = "书库 ▾",
-                    subtitle = state.activeSourceName?.let { "Calibre · $it · 只读" } ?: "Calibre 书库 · 只读",
+                    title = (headerTitle?.ifBlank { null } ?: "书库") + if (onTitleClick != null) " ▾" else "",
+                    subtitle = "Calibre 书库 · 只读",
                     onTitleClick = onTitleClick,
                     actions = {
                         TopBarActionButton(

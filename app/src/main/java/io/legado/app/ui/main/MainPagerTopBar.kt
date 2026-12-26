@@ -41,6 +41,8 @@ class MainPagerPageChrome(
     val bottomContent: @Composable ColumnScope.() -> Unit,
     /** 非空时标题可点并在末尾显示 ▾（书库 Tab 用它打开子书库切换弹层）。 */
     val onTitleClick: (() -> Unit)? = null,
+    /** 页面自定义顶栏标题（书库 Tab 用它显示当前子书库名）。 */
+    val title: String? = null,
 )
 
 /** 主页面 → 顶栏槽位的注册表，键是主壳 pager 的页下标。 */
@@ -109,8 +111,9 @@ fun MainPagerPageChromeEffect(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable ColumnScope.() -> Unit = {},
     onTitleClick: (() -> Unit)? = null,
+    title: String? = null,
 ) {
-    val chrome = MainPagerPageChrome(subtitle, actions, bottomContent, onTitleClick)
+    val chrome = MainPagerPageChrome(subtitle, actions, bottomContent, onTitleClick, title)
     SideEffect { host.update(pageIndex, chrome) }
     DisposableEffect(host, pageIndex) {
         onDispose { host.remove(pageIndex) }
@@ -150,7 +153,7 @@ fun MainPagerTopBar(
                     // 随 collapsedFraction 插值），AppText 在 Oxygen 引擎下读的是 M3 的
                     // LocalTextStyle，必须显式取 Oxygen 的样式与内容色，否则会退化成正文字号。
                     val titleClick = host.pages[page]?.onTitleClick
-                    val baseTitle = titles.getOrElse(page) { "" }
+                    val baseTitle = host.pages[page]?.title ?: titles.getOrElse(page) { "" }
                     AppText(
                         text = if (titleClick != null) "$baseTitle ▾" else baseTitle,
                         modifier = if (titleClick != null) {
