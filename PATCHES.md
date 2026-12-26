@@ -90,3 +90,16 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `app/src/main/res/values*/strings.xml` | 新增 `library*` 文案 | 同上 |
 
 新增文件：`data/source/calibre/LibrarySelectionStore.kt`、`feature/library/LibraryHomeContract.kt`、`feature/library/LibraryHomeViewModel.kt`、`feature/library/LibraryHomeRoute.kt`。
+
+## M5-B · Calibre 子库只读网格与格式弹层（2026-12-26）
+
+仅新增文件与 `feature/calibre` 内部改动，不新增上游挂载点。
+
+| 文件 | 改动 |
+|---|---|
+| `feature/calibre/CalibreContract.kt` | 新增 `CalibreFormatUi`；`CalibreBookUiItem` 增补 `intro` / `publisher` / `formatDetails`；`CalibreUiState` 增补 `sheetBookId` / `sheetFormat`；新增 intent：`OpenBookSheet` / `DismissBookSheet` / `SelectSheetFormat` / `DownloadAndRead`，`FilterChanged` 增加 `format`（默认 null） |
+| `feature/calibre/CalibreViewModel.kt` | 打开格式弹层、记录本地默认格式（内存 map，不回写）、按所选格式走 `CalibreBookLauncher.prepare(book, format)`，成功后经 `CalibreEffect.OpenReader` 进阅读器 |
+| `feature/calibre/CalibreScreen.kt` | 内容区改为 3 列只读网格 + 4 个筛选下拉 chip（作者/系列/标签/格式）+ 书籍弹层（只读元数据、格式单选、`下载并加入书架`）；删除旧 `FacetRow` / `BookRow` |
+| `data/source/calibre/CalibreBookLauncher.kt` | `prepare(book, preferredFormat)` 支持指定格式，缺省仍按 EPUB > MOBI > AZW3 > PDF > TXT |
+| `app/src/test/.../CalibreBookLauncherTest.kt` | 新增「指定 MOBI / PDF / 默认 EPUB」用例（jvm-verify 共 74 例） |
+

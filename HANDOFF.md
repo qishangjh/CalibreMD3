@@ -174,5 +174,6 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 「发现」Tab 改名为「书库」（`MainDestination.Explore` → `R.string.library`）。`MainPagerPageChrome` 新增可选 `onTitleClick`，可点时标题尾部显示 ▾。
 - 新增 `feature/library/LibraryHomeRoute`（容器）：内置子库「发现」（`ExploreMainRoute`，仅新增 `onTitleClick` 透传）+ 每个 Calibre 来源（`CalibreRoute` 新增 `embedded/onTitleClick/requestedSourceId`，内嵌时改用主壳 chrome，副标题「Calibre · 来源 · 只读」+ 刷新按钮）。点顶栏标题弹出 `LibrarySwitcherSheet` 切换子库，选择存 `calibre_library_home` DataStore。
 - 「我的 → Calibre 书库」旧入口已删；添加/管理来源暂时仍走原 `MainRouteCalibre` 页（切换弹层「＋ 添加 Calibre 书库」进入）。
-- 未完成：只读网格 + 格式弹层（当前 Calibre pane 沿用旧列表样式）、同步内核接线、Android 编译（本环境无 Android SDK，只做了 Kotlin 语法解析 + `tools/jvm-verify` 73 例回归）。
+- 已完成 Calibre 子库只读网格 + 格式弹层：3 列网格、作者/系列/标签/格式筛选、书籍弹层只读元数据 + 格式单选 + `下载并加入书架`（默认格式仅内存记住，不回写）；`CalibreBookLauncher.prepare(book, preferredFormat)` 支持指定格式，`tools/jvm-verify` 74 例全绿。
+- 未完成：格式弹层的「已在书架/继续阅读」状态、添加来源改为弹层（当前仍跳旧 `MainRouteCalibre` 页）、同步引擎接线、Android 编译（本环境无 Android SDK，只做了 Kotlin 语法解析 + JVM 回归）。
 

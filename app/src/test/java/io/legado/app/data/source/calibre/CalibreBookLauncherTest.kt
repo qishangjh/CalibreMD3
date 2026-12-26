@@ -92,4 +92,20 @@ class CalibreBookLauncherTest {
             assertTrue("不应残留 .part 文件", files.none { it.name.endsWith(".part") })
         }
     }
+
+    @Test
+    fun `honours explicit preferred format and keeps both formats cached`() = runBlocking {
+        val imported = mutableListOf<String>()
+        val launcher = CalibreBookLauncher(
+            FixtureBlobStore(sampleRoot),
+            temp.newFolder().absolutePath,
+            CalibreBookImporter { path -> imported += path; path },
+        )
+        launcher.prepare(book(1), preferredFormat = "MOBI")
+        launcher.prepare(book(1), preferredFormat = "PDF")
+        launcher.prepare(book(1))
+        assertTrue(imported[0].endsWith("三体.mobi"))
+        assertTrue(imported[1].endsWith("三体.pdf"))
+        assertTrue(imported[2].endsWith("三体.epub"))
+    }
 }

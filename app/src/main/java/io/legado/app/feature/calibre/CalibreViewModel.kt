@@ -3,6 +3,7 @@ package io.legado.app.feature.calibre
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.data.repository.CalibreSourceManager
+import io.legado.app.data.source.calibre.CalibreBookLauncher
 import io.legado.app.data.source.calibre.LibrarySourceException
 import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
 import io.legado.app.data.source.calibre.OneDriveAuthorizer
@@ -47,6 +48,8 @@ class CalibreViewModel(
     private var loadGeneration = 0
     private var sourceMutationJob: Job? = null
     private var authJob: Job? = null
+    /** 仅本地记住的默认格式（bookId → FORMAT），不回写云端元数据。 */
+    private val preferredFormats = mutableMapOf<Long, String>()
 
     init {
         viewModelScope.launch {
@@ -73,6 +76,7 @@ class CalibreViewModel(
                     author = intent.author,
                     series = intent.series,
                     tag = intent.tag,
+                    format = intent.format,
                     sort = LibSort.TITLE,
                     limit = PAGE_SIZE,
                 )
@@ -82,7 +86,10 @@ class CalibreViewModel(
             CalibreIntent.Refresh -> refresh()
             CalibreIntent.LoadMore -> loadMore()
             CalibreIntent.DismissMessage -> _uiState.update { it.copy(syncMessage = null, errorMessage = null) }
-            is CalibreIntent.OpenBook -> launchBook(intent.bookId)
+            is CalibreIntent.OpenBookSheet -> openBookSheet(intent.bookId)
+            CalibreIntent.DismissBookSheet -> _uiState.update { it.copy(sheetBookId = null, sheetFormat = null) }
+            is CalibreIntent.SelectSheetFormat -> _uiState.update { it.copy(sheetFormat = intent.format) }
+            is CalibreIntent.DownloadAndRead -> downloadAndRead(intent.bookId, intent.format)
             is CalibreIntent.SelectSource -> selectSource(intent.id)
             is CalibreIntent.AddWebDavSource -> addWebDav(intent)
             is CalibreIntent.AddOneDriveSource -> addOneDrive(intent)
@@ -262,7 +269,32 @@ class CalibreViewModel(
         _uiState.update { it.copy(auth = null) }
     }
 
-    private fun launchBook(bookId: Long) {
+    private fun openBookSheet(bookId: Long) {
+        val book = _uiState.value.books.firstOrNull { it.id == bookId } ?: return
+        _uiState.update {
+            it.copy(
+                sheetBookId = bookId,
+                sheetFormat = defaultFormatFor(book),
+                errorMessage = null,
+            )
+        }
+    }
+
+    /** 本地记住的默认格式优先，其次按 EPUB > MOBI > AZW3 > PDF > TXT 选择。 */
+    private fun defaultFormatFor(book: CalibreBookUiItem): String? {
+        val preferred = preferredFormats[book.id]
+        if (preferred != null) {
+            book.formatDetails.firstOrNull { it.format.equals(preferred, ignoreCase = true) }?.let { return it.format }
+        }
+        return CalibreBookLauncher.DEFAULT_PRIORITY.firstNotNullOfOrNull { priority ->
+            book.formatDetails.firstOrNull { it.format.equals(priority, ignoreCase = true) }?.format
+        } ?: book.formatDetails.firstOrNull()?.format
+    }
+
+    private fun downloadAndRead(bookId: Long, format: String?) {
+        val chosen = format?.takeIf { it.isNotBlank() }
+            ?: _uiState.value.books.firstOrNull { it.id == bookId }?.let { defaultFormatFor(it) }
+        if (chosen != null) preferredFormats[bookId] = chosen
         viewModelScope.launch {
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
@@ -271,11 +303,12 @@ class CalibreViewModel(
                         ?: throw IllegalStateException("尚未选择书库")
                     val book = runtime.gateway.findBook(bookId)
                         ?: throw IllegalStateException("书籍不存在，请刷新书库")
-                    runtime.launcher.prepare(book)
+                    runtime.launcher.prepare(book, chosen)
                 }
-                _uiState.update { it.copy(loadingBookId = null) }
+                _uiState.update { it.copy(loadingBookId = null, sheetBookId = null, sheetFormat = null) }
                 _effects.tryEmit(CalibreEffect.OpenReader(bookUrl))
             } catch (e: CancellationException) {
+                _uiState.update { it.copy(loadingBookId = null) }
                 throw e
             } catch (e: OneDriveAuthRequiredException) {
                 _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
@@ -463,7 +496,10 @@ private fun toUiItem(book: CalibreBook): CalibreBookUiItem = CalibreBookUiItem(
     rating = book.rating,
     hasCover = book.hasCover,
     coverPath = book.coverPath,
+    intro = book.intro,
+    publisher = book.publisher,
     formats = book.formats.map { it.format }.toImmutableList(),
+    formatDetails = book.formats.map { CalibreFormatUi(it.format, it.name, it.size) }.toImmutableList(),
 )
 
 private fun LibFacets.toUi(): CalibreFacetsUi = CalibreFacetsUi(

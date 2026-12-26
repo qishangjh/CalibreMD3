@@ -5,6 +5,13 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
 @Stable
+data class CalibreFormatUi(
+    val format: String,
+    val name: String,
+    val size: Long,
+)
+
+@Stable
 data class CalibreBookUiItem(
     val id: Long,
     val title: String,
@@ -15,7 +22,10 @@ data class CalibreBookUiItem(
     val rating: Int,
     val hasCover: Boolean,
     val coverPath: String?,
+    val intro: String = "",
+    val publisher: String? = null,
     val formats: ImmutableList<String>,
+    val formatDetails: ImmutableList<CalibreFormatUi> = persistentListOf(),
 )
 
 @Stable
@@ -59,15 +69,29 @@ data class CalibreUiState(
     val activeSourceName: String? = null,
     val oneDriveAuthorized: Boolean = false,
     val auth: OneDriveAuthUi? = null,
+    /** 打开格式弹层的书籍 id；null 表示弹层关闭。 */
+    val sheetBookId: Long? = null,
+    /** 格式弹层里当前选中的格式（仅本地偏好）。 */
+    val sheetFormat: String? = null,
 )
 
 sealed interface CalibreIntent {
     data class QueryChanged(val value: String) : CalibreIntent
-    data class FilterChanged(val query: String, val author: String?, val series: String?, val tag: String?) : CalibreIntent
+    data class FilterChanged(
+        val query: String,
+        val author: String?,
+        val series: String?,
+        val tag: String?,
+        val format: String? = null,
+    ) : CalibreIntent
+
     data object Refresh : CalibreIntent
     data object LoadMore : CalibreIntent
     data object DismissMessage : CalibreIntent
-    data class OpenBook(val bookId: Long) : CalibreIntent
+    data class OpenBookSheet(val bookId: Long) : CalibreIntent
+    data object DismissBookSheet : CalibreIntent
+    data class SelectSheetFormat(val format: String) : CalibreIntent
+    data class DownloadAndRead(val bookId: Long, val format: String?) : CalibreIntent
     data class SelectSource(val id: String) : CalibreIntent
     data class AddWebDavSource(
         val name: String,
@@ -76,23 +100,27 @@ sealed interface CalibreIntent {
         val username: String,
         val password: String,
     ) : CalibreIntent
+
     data class AddOneDriveSource(
         val name: String,
         val rootPath: String,
         val sharedFolderId: String?,
     ) : CalibreIntent
+
     data class AddContentServerSource(
         val name: String,
         val baseUrl: String,
         val username: String,
         val password: String,
     ) : CalibreIntent
+
     data class AddOpdsSource(
         val name: String,
         val baseUrl: String,
         val username: String,
         val password: String,
     ) : CalibreIntent
+
     data class RemoveSource(val id: String) : CalibreIntent
     data object StartOneDriveAuth : CalibreIntent
     data object CancelOneDriveAuth : CalibreIntent

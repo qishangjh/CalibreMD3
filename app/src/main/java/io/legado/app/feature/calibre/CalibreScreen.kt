@@ -3,20 +3,27 @@ package io.legado.app.feature.calibre
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.List
@@ -25,6 +32,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.ui.widget.components.AppScaffold
@@ -59,6 +69,7 @@ import io.legado.app.ui.main.LocalMainPageIndex
 import io.legado.app.ui.main.LocalMainPagerTopBarHost
 import io.legado.app.ui.main.MainPagerPageChromeEffect
 import io.legado.app.ui.widget.components.topbar.TopBarActionButton
+import java.util.Locale
 import org.koin.androidx.compose.koinViewModel
 
 private enum class SourceSheetPage { LIST, CHOOSE, WEBDAV, ONEDRIVE, CONTENT_SERVER, OPDS }
@@ -93,6 +104,7 @@ fun CalibreRoute(
     var selectedAuthor by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFormat by rememberSaveable { mutableStateOf<String?>(null) }
     var showSourceSheet by rememberSaveable { mutableStateOf(false) }
     var sheetPage by remember { mutableStateOf(SourceSheetPage.LIST) }
     var removeTarget by remember { mutableStateOf<LibrarySourceUi?>(null) }
@@ -129,48 +141,81 @@ fun CalibreRoute(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = { viewModel.onIntent(CalibreIntent.QueryChanged(it)) },
-                label = { Text("搜索书名、作者、系列、标签或简介") },
+                placeholder = { Text("搜索书名、作者、系列、标签") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            FacetRow(
-                label = "作者",
-                values = state.facets.authors,
-                selected = selectedAuthor,
-                onSelect = { value ->
-                    selectedAuthor = value
-                    viewModel.onIntent(
-                        CalibreIntent.FilterChanged(state.query, value, selectedSeries, selectedTag),
-                    )
-                },
-            )
-            FacetRow(
-                label = "系列",
-                values = state.facets.series,
-                selected = selectedSeries,
-                onSelect = { value ->
-                    selectedSeries = value
-                    viewModel.onIntent(
-                        CalibreIntent.FilterChanged(state.query, selectedAuthor, value, selectedTag),
-                    )
-                },
-            )
-            FacetRow(
-                label = "标签",
-                values = state.facets.tags,
-                selected = selectedTag,
-                onSelect = { value ->
-                    selectedTag = value
-                    viewModel.onIntent(
-                        CalibreIntent.FilterChanged(state.query, selectedAuthor, selectedSeries, value),
-                    )
-                },
-            )
-            HorizontalDivider()
-            state.syncMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-            state.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterMenuChip(
+                    label = "作者",
+                    values = state.facets.authors,
+                    selected = selectedAuthor,
+                    onSelect = { value ->
+                        selectedAuthor = value
+                        viewModel.onIntent(
+                            CalibreIntent.FilterChanged(state.query, value, selectedSeries, selectedTag, selectedFormat),
+                        )
+                    },
+                )
+                FilterMenuChip(
+                    label = "系列",
+                    values = state.facets.series,
+                    selected = selectedSeries,
+                    onSelect = { value ->
+                        selectedSeries = value
+                        viewModel.onIntent(
+                            CalibreIntent.FilterChanged(state.query, selectedAuthor, value, selectedTag, selectedFormat),
+                        )
+                    },
+                )
+                FilterMenuChip(
+                    label = "标签",
+                    values = state.facets.tags,
+                    selected = selectedTag,
+                    onSelect = { value ->
+                        selectedTag = value
+                        viewModel.onIntent(
+                            CalibreIntent.FilterChanged(state.query, selectedAuthor, selectedSeries, value, selectedFormat),
+                        )
+                    },
+                )
+                FilterMenuChip(
+                    label = "格式",
+                    values = state.facets.formats,
+                    selected = selectedFormat,
+                    onSelect = { value ->
+                        selectedFormat = value
+                        viewModel.onIntent(
+                            CalibreIntent.FilterChanged(state.query, selectedAuthor, selectedSeries, selectedTag, value),
+                        )
+                    },
+                )
+            }
+            state.syncMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            state.errorMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (state.loading) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp))
@@ -178,26 +223,31 @@ fun CalibreRoute(
                     Text("正在读取书库…")
                 }
             }
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             ) {
                 items(state.books, key = { it.id }) { book ->
-                    BookRow(
+                    CalibreGridCard(
                         book = book,
                         loading = state.loadingBookId == book.id,
-                        onClick = { viewModel.onIntent(CalibreIntent.OpenBook(book.id)) },
+                        onClick = { viewModel.onIntent(CalibreIntent.OpenBookSheet(book.id)) },
                     )
                 }
                 if (state.loadingMore) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
                             CircularProgressIndicator(Modifier.size(18.dp))
                         }
                     }
                 }
                 if (state.books.isNotEmpty() && state.books.size < state.total && !state.loadingMore) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         TextButton(
                             onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
                             modifier = Modifier.fillMaxWidth(),
@@ -205,11 +255,11 @@ fun CalibreRoute(
                     }
                 }
                 if (!state.loading && state.books.isEmpty()) {
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("暂无书籍")
                             Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = { viewModel.onIntent(CalibreIntent.Refresh) }) { Text("同步书库") }
+                            TextButton(onClick = { viewModel.onIntent(CalibreIntent.Refresh) }) { Text("刷新书库") }
                             TextButton(
                                 onClick = {
                                     sheetPage = SourceSheetPage.LIST
@@ -342,6 +392,108 @@ fun CalibreRoute(
                     viewModel.onIntent(CalibreIntent.AddOpdsSource(name, url, user, pass))
                 },
             )
+        }
+    }
+
+    val sheetBook = state.sheetBookId?.let { id -> state.books.firstOrNull { it.id == id } }
+    if (sheetBook != null) {
+        AppModalBottomSheet(
+            show = true,
+            onDismissRequest = { viewModel.onIntent(CalibreIntent.DismissBookSheet) },
+            title = sheetBook.title,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "只读",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = listOfNotNull(
+                            sheetBook.author.takeIf { it.isNotBlank() },
+                            sheetBook.publisher?.takeIf { it.isNotBlank() },
+                            sheetBook.series?.let { "$it #${formatSeriesIndex(sheetBook.seriesIndex)}" },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
+                if (sheetBook.tags.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        sheetBook.tags,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
+                if (sheetBook.intro.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        sheetBook.intro.take(180),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Text("选择格式", style = MaterialTheme.typography.labelMedium)
+                sheetBook.formatDetails.forEach { format ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.onIntent(CalibreIntent.SelectSheetFormat(format.format)) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = state.sheetFormat.equals(format.format, ignoreCase = true),
+                            onClick = { viewModel.onIntent(CalibreIntent.SelectSheetFormat(format.format)) },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "${format.format} · ${formatSize(format.size)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                state.errorMessage?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { viewModel.onIntent(CalibreIntent.DownloadAndRead(sheetBook.id, state.sheetFormat)) },
+                    enabled = state.loadingBookId != sheetBook.id && state.sheetFormat != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.loadingBookId == sheetBook.id) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("下载并加入书架")
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "只读：仅从云端下载到本地并加入书架，不修改、不回写云端任何内容。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 
@@ -726,24 +878,34 @@ private fun openVerificationPage(context: Context, url: String?) {
 }
 
 @Composable
-private fun FacetRow(
+private fun FilterMenuChip(
     label: String,
     values: List<String>,
     selected: String?,
     onSelect: (String?) -> Unit,
 ) {
-    if (values.isEmpty()) return
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(40.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            values.take(8).forEach { value ->
-                FilterChip(
-                    selected = selected == value,
-                    onClick = { onSelect(if (selected == value) null else value) },
-                    label = { Text(value, maxLines = 1) },
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = selected != null,
+            onClick = { expanded = true },
+            label = { Text(selected ?: label) },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("全部$label") },
+                onClick = {
+                    expanded = false
+                    onSelect(null)
+                },
+            )
+            values.forEach { value ->
+                DropdownMenuItem(
+                    text = { Text(value) },
+                    onClick = {
+                        expanded = false
+                        onSelect(value)
+                    },
                 )
             }
         }
@@ -751,37 +913,53 @@ private fun FacetRow(
 }
 
 @Composable
-private fun BookRow(book: CalibreBookUiItem, loading: Boolean, onClick: () -> Unit) {
-    Card(
+private fun CalibreGridCard(book: CalibreBookUiItem, loading: Boolean, onClick: () -> Unit) {
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "打开书籍 ${book.title}" },
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
         ) {
+            Text(
+                text = book.title.take(1),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (loading) {
-                CircularProgressIndicator(Modifier.size(20.dp))
-                Spacer(Modifier.width(12.dp))
+                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
             }
-            // 封面路径由 BlobStore 按需加载；首版先展示占位，后续接入封面缓存链。
-            Column(modifier = Modifier.weight(1f)) {
-                Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                if (book.author.isNotEmpty()) {
-                    Text(book.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                val meta = listOfNotNull(
-                    book.series?.let { "$it #${book.seriesIndex}" },
-                    book.tags.takeIf { it.isNotEmpty() },
-                    book.formats.joinToString("/").takeIf { it.isNotEmpty() },
-                ).joinToString(" · ")
-                if (meta.isNotEmpty()) {
-                    Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            book.title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (book.author.isNotBlank()) {
+            Text(
+                book.author,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+private fun formatSeriesIndex(index: Double): String =
+    if (index % 1.0 == 0.0) index.toLong().toString() else String.format(Locale.US, "%.1f", index)

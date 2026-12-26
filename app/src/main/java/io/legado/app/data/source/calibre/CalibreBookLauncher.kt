@@ -18,8 +18,9 @@ class CalibreBookLauncher(
     private val importer: CalibreBookImporter,
     private val formatPriority: List<String> = DEFAULT_PRIORITY,
 ) {
-    suspend fun prepare(book: CalibreBook): String {
-        val format = selectFormat(book.formats)
+    /** @param preferredFormat 用户在格式弹层里选中的格式；为空时按优先级选择。 */
+    suspend fun prepare(book: CalibreBook, preferredFormat: String? = null): String {
+        val format = selectFormat(book.formats, preferredFormat)
             ?: throw IllegalStateException("《${book.title}》没有支持的阅读格式")
         val safeName = sanitizeSegment(format.name).ifEmpty { "book" }
         val target = File(cacheDir, "calibre/books/${book.id}/$safeName.${format.format.lowercase()}")
@@ -29,7 +30,10 @@ class CalibreBookLauncher(
         return importer.import(target.absolutePath)
     }
 
-    private fun selectFormat(formats: List<CalibreFormat>): CalibreFormat? {
+    private fun selectFormat(formats: List<CalibreFormat>, preferredFormat: String?): CalibreFormat? {
+        if (!preferredFormat.isNullOrBlank()) {
+            formats.firstOrNull { it.format.equals(preferredFormat, ignoreCase = true) }?.let { return it }
+        }
         val byPriority = formats.associateBy { it.format.uppercase() }
         return formatPriority.firstNotNullOfOrNull { byPriority[it] }
     }
