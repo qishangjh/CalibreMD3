@@ -226,3 +226,11 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 搜索：书库并行搜索且优先快照；换源流式出候选 + 可取消。
 - 验证：`tools/jvm-verify` 79 例全过；`:app:compileAppCoreDebugKotlin` 通过；按要求**未**执行 `assemble`，Release 上的 APK 仍是 15:26 版本。
 
+### 2026-12-26 16:0x：更换应用图标，精简切换图标列表
+
+- 图标来源：用户提供两张手绘线稿（图 1 苹果女孩 Read Book → 默认；图 2 动物书筒 → 第二套）。
+- 自适应图标前景 432px（66dp 安全区）、背景 `#FAF5EA` / `#EDF4EC`、单色剪影；传统 webp 用图 1 重生成。
+- 「外观 → 切换图标」只保留两项，默认第一项；旧值（launcher1..6 / launcherw）经 `LauncherIcons.canonical` 与启动 `LauncherIconHelp.sync` 归到第一项并修正组件状态。
+- Manifest 只保留 LauncherW / Launcher0 两个别名；删除 Launcher1..6 与旧矢量资源。
+- 验证：jvm-verify 79 例通过；`assembleAppCoreDebug` 通过并重签 v1+v2+v3。
+

@@ -52,6 +52,7 @@ import io.legado.app.help.AppWebDav
 import io.legado.app.help.CrashHandler
 import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.help.DefaultData
+import io.legado.app.help.LauncherIconHelp
 import io.legado.app.help.DispatchersMonitor
 import io.legado.app.help.LifecycleHelp
 import io.legado.app.help.RuleBigDataHelp
@@ -258,6 +259,7 @@ class App : Application(), SingletonImageLoader.Factory {
             }
             //调整排序序号
             SourceHelp.adjustSortNumber()
+            LauncherIconHelp.sync(get<AppShellSettingsGateway>().currentSettings.launcherIcon)
             //同步阅读记录
             if (backupGateway.currentSettings.syncBookProgress) {
                 AppWebDav.upConfig()

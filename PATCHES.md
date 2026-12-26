@@ -203,3 +203,19 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `data/repository/CalibreBookSearchProviderImpl.kt` | 多个书库并行搜索（`async/awaitAll`）；每个库优先用 `restoreSnapshot()` 的磁盘/内存快照，没有快照才刷新 |
 | `app/src/test/.../CalibreLibraryRepositoryTest.kt` | 新增 2 例：重启后从磁盘恢复快照不触网；恢复后未变化的 `refresh` 不换快照、哈希一致（jvm-verify 79 例） |
 
+## M7 · 应用图标更换 & 切换图标精简（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `res/drawable-xxxhdpi/ic_launcher_foreground*.png`（新增） | 两套图标的前景（108dp=432px，透明底，线稿居中于 66dp 安全区）与单色剪影（Android 13 主题图标）：`ic_launcher_foreground[_m]`（苹果女孩）、`ic_launcher_foreground_alt[_m]`（动物书筒） |
+| `res/mipmap-anydpi-v26/{ic_launcher,ic_launcher_round,launcherw,launcher0}.xml` | 自适应图标改指向新前景/单色；`ic_launcher`/`launcherw` = 图标 1（默认），`launcher0` = 图标 2；删除 `launcher1..6.xml` |
+| `res/mipmap-*/ic_launcher*.webp`、`res/drawable/ic_launcher.webp` | 用图标 1 重新生成各密度方形/圆形传统图标（供 <8.0 与通知/朗读封面用） |
+| `res/drawable/ic_launcher{1..7}*.xml`、`ic_launcher_foreground*.xml` | 删除旧矢量图标 |
+| `res/values/colors.xml` | `ic_launcher_background` = `#FAF5EA`，新增 `ic_launcher_background_alt` = `#EDF4EC`；删除 `ic_launcher_background_w` |
+| `AndroidManifest.xml` | 只保留 `LauncherW`（图标 1）与 `Launcher0`（图标 2）两个图标别名，移除 `Launcher1..6` |
+| `ui/main/MainActivity.kt` | 删除 `Launcher1..6` 类 |
+| `ui/config/themeConfig/LauncherIconPickerSheet.kt` | 切换图标列表只保留两项，第一项（`ic_launcher`）默认；`LauncherIcons.canonical()` 把旧值统一归到第一项 |
+| `help/LauncherIconHelp.kt` | `changeIcon` 只处理两个别名，其余值回退第一项；新增 `sync()` 启动校正（旧值迁移，避免升级后桌面入口消失） |
+| `App.kt` | 启动时 `LauncherIconHelp.sync(get<AppShellSettingsGateway>().currentSettings.launcherIcon)` |
+| `res/values*/arrays.xml`、`res/values/array_values.xml` | `icon_names` / `icons` 数组缩减为两项 |
+

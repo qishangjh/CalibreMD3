@@ -31,12 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.legado.app.R
 import io.legado.app.ui.main.Launcher0
-import io.legado.app.ui.main.Launcher1
-import io.legado.app.ui.main.Launcher2
-import io.legado.app.ui.main.Launcher3
-import io.legado.app.ui.main.Launcher4
-import io.legado.app.ui.main.Launcher5
-import io.legado.app.ui.main.Launcher6
 import io.legado.app.ui.main.LauncherW
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
@@ -54,6 +48,7 @@ fun LauncherIconPickerSheet(
 ) {
     val context = LocalContext.current
     val icons = LauncherIcons.list
+    val currentValue = LauncherIcons.canonical(selectedValue)
 
     AppModalBottomSheet(
         show = show,
@@ -74,7 +69,7 @@ fun LauncherIconPickerSheet(
             ) {
                 items(icons, key = { it.value }) { item ->
 
-                    val isSelected = item.value == selectedValue
+                    val isSelected = item.value == currentValue
                     val drawable = remember(item.resId) {
                         context.getCompatDrawable(item.resId)
                     }
@@ -136,6 +131,7 @@ data class LauncherIconItem(
 
 object LauncherIcons {
 
+    /** 只保留两套图标，第一项为默认。 */
     val list = listOf(
         LauncherIconItem(
             value = "ic_launcher",
@@ -144,56 +140,23 @@ object LauncherIcons {
             component = ComponentName(appCtx, LauncherW::class.java)
         ),
         LauncherIconItem(
-            value = "launcherw",
-            label = "iconWhite",
-            resId = R.mipmap.launcherw,
-            component = ComponentName(appCtx, LauncherW::class.java)
-        ),
-        LauncherIconItem(
             value = "launcher0",
             label = "icon0",
             resId = R.mipmap.launcher0,
             component = ComponentName(appCtx, Launcher0::class.java)
         ),
-        LauncherIconItem(
-            value = "launcher1",
-            label = "icon1",
-            resId = R.mipmap.launcher1,
-            component = ComponentName(appCtx, Launcher1::class.java)
-        ),
-        LauncherIconItem(
-            value = "launcher2",
-            label = "icon2",
-            resId = R.mipmap.launcher2,
-            component = ComponentName(appCtx, Launcher2::class.java)
-        ),
-        LauncherIconItem(
-            value = "launcher3",
-            label = "icon3",
-            resId = R.mipmap.launcher3,
-            component = ComponentName(appCtx, Launcher3::class.java)
-        ),
-        LauncherIconItem(
-            value = "launcher4",
-            label = "icon4",
-            resId = R.mipmap.launcher4,
-            component = ComponentName(appCtx, Launcher4::class.java)
-        ),
-        LauncherIconItem(
-            value = "launcher5",
-            label = "icon5",
-            resId = R.mipmap.launcher5,
-            component = ComponentName(appCtx, Launcher5::class.java)
-        ),
-        LauncherIconItem(
-            value = "launcher6",
-            label = "icon6",
-            resId = R.mipmap.launcher6,
-            component = ComponentName(appCtx, Launcher6::class.java)
-        ),
     )
 
+    /** 把旧版本遗留的图标值（launcher1..6 / launcherw 等）统一归到现行选项，默认第一项。 */
+    fun canonical(value: String?): String =
+        if (value?.trim()?.equals("launcher0", ignoreCase = true) == true) {
+            "launcher0"
+        } else {
+            list.first().value
+        }
+
     fun find(value: String?): LauncherIconItem? {
-        return list.find { it.value == value }
+        val v = canonical(value)
+        return list.firstOrNull { it.value == v }
     }
 }
