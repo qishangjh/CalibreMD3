@@ -168,3 +168,11 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 下一步 S2：`SyncEngine.run` 执行器（快照 / 计划 / 上传下载 / 冲突入队 / 回收站 / 熔断 / 记基线 + 历史）与仿真远端单测；
   S3 再扩 OneDrive（delta / move / delete）与 WebDAV（etag / mtime / MOVE / DELETE）适配器。
 - 本工作副本的 `origin` 指向私有仓库 `qishangjh/CalibreMD3`，另设 `upstream` 指向上游；推送用临时 header，不落 token。
+
+### UI 切片：书库 Tab 聚合（2026-12-26）
+
+- 「发现」Tab 改名为「书库」（`MainDestination.Explore` → `R.string.library`）。`MainPagerPageChrome` 新增可选 `onTitleClick`，可点时标题尾部显示 ▾。
+- 新增 `feature/library/LibraryHomeRoute`（容器）：内置子库「发现」（`ExploreMainRoute`，仅新增 `onTitleClick` 透传）+ 每个 Calibre 来源（`CalibreRoute` 新增 `embedded/onTitleClick/requestedSourceId`，内嵌时改用主壳 chrome，副标题「Calibre · 来源 · 只读」+ 刷新按钮）。点顶栏标题弹出 `LibrarySwitcherSheet` 切换子库，选择存 `calibre_library_home` DataStore。
+- 「我的 → Calibre 书库」旧入口已删；添加/管理来源暂时仍走原 `MainRouteCalibre` 页（切换弹层「＋ 添加 Calibre 书库」进入）。
+- 未完成：只读网格 + 格式弹层（当前 Calibre pane 沿用旧列表样式）、同步内核接线、Android 编译（本环境无 Android SDK，只做了 Kotlin 语法解析 + `tools/jvm-verify` 73 例回归）。
+

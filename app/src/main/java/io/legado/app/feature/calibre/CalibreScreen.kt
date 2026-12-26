@@ -55,6 +55,10 @@ import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
+import io.legado.app.ui.main.LocalMainPageIndex
+import io.legado.app.ui.main.LocalMainPagerTopBarHost
+import io.legado.app.ui.main.MainPagerPageChromeEffect
+import io.legado.app.ui.widget.components.topbar.TopBarActionButton
 import org.koin.androidx.compose.koinViewModel
 
 private enum class SourceSheetPage { LIST, CHOOSE, WEBDAV, ONEDRIVE, CONTENT_SERVER, OPDS }
@@ -79,6 +83,9 @@ private val sourceTypeChoices = listOf(
 fun CalibreRoute(
     onBack: () -> Unit,
     onOpenBook: (String) -> Unit,
+    embedded: Boolean = false,
+    onTitleClick: (() -> Unit)? = null,
+    requestedSourceId: String? = null,
     viewModel: CalibreViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -103,31 +110,17 @@ fun CalibreRoute(
         }
     }
 
-    AppScaffold(
-        topBar = {
-            GlassSmallTopAppBar(
-                title = state.activeSourceName?.let { "Calibre 书库 · $it" } ?: "Calibre 书库",
-                navigationIcon = { TopBarNavigationButton(onClick = onBack) },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            sheetPage = SourceSheetPage.LIST
-                            showSourceSheet = true
-                        },
-                        modifier = Modifier.semantics { contentDescription = "切换书库" },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
-                    }
-                    IconButton(
-                        onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
-                        modifier = Modifier.semantics { contentDescription = "同步书库" },
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null)
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    // 嵌入「书库」Tab 时，切换子书库后让 ViewModel 跟随到对应来源。
+    LaunchedEffect(embedded, requestedSourceId, state.sources) {
+        if (embedded && requestedSourceId != null) {
+            val active = state.sources.firstOrNull { it.isActive }?.id
+            if (active != null && active != requestedSourceId) {
+                viewModel.onIntent(CalibreIntent.SelectSource(requestedSourceId))
+            }
+        }
+    }
+
+    val content: @Composable (PaddingValues) -> Unit = { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -227,6 +220,55 @@ fun CalibreRoute(
                     }
                 }
             }
+        }
+    }
+
+    if (embedded) {
+        val pagerTopBarHost = LocalMainPagerTopBarHost.current
+        val mainPageIndex = LocalMainPageIndex.current
+        if (pagerTopBarHost != null) {
+            MainPagerPageChromeEffect(
+                host = pagerTopBarHost,
+                pageIndex = mainPageIndex,
+                subtitle = state.activeSourceName?.let { "Calibre · $it · 只读" } ?: "Calibre 书库 · 只读",
+                actions = {
+                    TopBarActionButton(
+                        onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "刷新书库",
+                    )
+                },
+                onTitleClick = onTitleClick,
+            )
+        }
+        content(PaddingValues(0.dp))
+    } else {
+        AppScaffold(
+            topBar = {
+                GlassSmallTopAppBar(
+                    title = state.activeSourceName?.let { "Calibre 书库 · $it" } ?: "Calibre 书库",
+                    navigationIcon = { TopBarNavigationButton(onClick = onBack) },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                sheetPage = SourceSheetPage.LIST
+                                showSourceSheet = true
+                            },
+                            modifier = Modifier.semantics { contentDescription = "管理书库" },
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
+                        }
+                        IconButton(
+                            onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
+                            modifier = Modifier.semantics { contentDescription = "刷新书库" },
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            content(padding)
         }
     }
 

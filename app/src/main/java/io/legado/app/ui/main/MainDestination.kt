@@ -20,7 +20,7 @@ sealed class MainDestination(
 
     object Explore : MainDestination(
         route = "explore",
-        labelId = R.string.discovery
+        labelId = R.string.library
     )
 
     object Rss : MainDestination(

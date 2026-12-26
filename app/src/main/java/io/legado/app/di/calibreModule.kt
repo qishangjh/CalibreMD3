@@ -9,9 +9,11 @@ import io.legado.app.data.security.AndroidOneDriveTokenStore
 import io.legado.app.data.source.calibre.AndroidCalibreBookImporter
 import io.legado.app.data.source.calibre.AndroidCalibreQueryRunner
 import io.legado.app.data.source.calibre.CalibreBookImporter
+import io.legado.app.data.source.calibre.DataStoreLibrarySelectionStore
 import io.legado.app.data.source.calibre.DataStoreLibrarySourceStore
 import io.legado.app.data.source.calibre.HttpTransport
 import io.legado.app.data.source.calibre.LibrarySecretStore
+import io.legado.app.data.source.calibre.LibrarySelectionStore
 import io.legado.app.data.source.calibre.LibrarySourceStore
 import io.legado.app.data.source.calibre.OkHttpTransport
 import io.legado.app.data.source.calibre.OneDriveAuthClient
@@ -20,6 +22,7 @@ import io.legado.app.data.source.calibre.OneDriveBlobStore
 import io.legado.app.data.source.calibre.OneDriveDefaults
 import io.legado.app.data.source.calibre.OneDriveTokenStore
 import io.legado.app.feature.calibre.CalibreViewModel
+import io.legado.app.feature.library.LibraryHomeViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModelOf
 import org.koin.dsl.module
@@ -29,6 +32,7 @@ val calibreModule = module {
     single<OneDriveTokenStore> { AndroidOneDriveTokenStore(androidContext()) }
     single<HttpTransport> { OkHttpTransport() }
     single<LibrarySourceStore> { DataStoreLibrarySourceStore(androidContext()) }
+    single<LibrarySelectionStore> { DataStoreLibrarySelectionStore(androidContext()) }
     single<LibrarySecretStore> { AndroidLibrarySecretStore(androidContext()) }
 
     single {
@@ -75,4 +79,5 @@ val calibreModule = module {
     }
     single { CalibreSourceManager(store = get(), secrets = get(), factory = get()) }
     viewModelOf(::CalibreViewModel)
+    viewModelOf(::LibraryHomeViewModel)
 }

@@ -78,6 +78,7 @@ fun ExploreMainRoute(
     onOpenEdit: (String) -> Unit,
     onOpenSearch: (String) -> Unit,
     onBookClick: (SearchBook, String?) -> Unit,
+    onTitleClick: (() -> Unit)? = null,
     viewModel: ExploreMainViewModel = koinViewModel(),
     sourceViewModel: ExploreViewModel = koinViewModel(),
 ) {
@@ -217,6 +218,7 @@ fun ExploreMainRoute(
                                 pageIndex = mainPageIndex,
                                 subtitle = selectedSource?.name,
                                 actions = exploreTopBarActions,
+                                onTitleClick = onTitleClick,
                             )
                         } else {
                             GlassMediumFlexibleTopAppBar(
@@ -266,6 +268,7 @@ fun ExploreMainRoute(
                                 host = pagerTopBarHost,
                                 pageIndex = mainPageIndex,
                                 subtitle = sourceState.selectedGroup.ifEmpty { allGroupLabel },
+                                onTitleClick = onTitleClick,
                                 actions = {
                                     TopBarActionButton(
                                         onClick = {

@@ -237,11 +237,6 @@ fun MyScreen(
                     onClick = onNavigateToChat
                 )
                 ClickableSettingItem(
-                    title = "Calibre 书库",
-                    imageVector = AppIcons.leadingOrNull(Icons.AutoMirrored.Filled.LibraryBooks),
-                    onClick = onNavigateToCalibre
-                )
-                ClickableSettingItem(
                     title = stringResource(R.string.setting),
                     imageVector = AppIcons.leadingOrNull(Icons.Default.Settings),
                     onClick = {

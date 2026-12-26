@@ -104,7 +104,7 @@ import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.legado.app.R
-import io.legado.app.feature.explore.ExploreMainRoute
+import io.legado.app.feature.library.LibraryHomeRoute
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleEndPadding
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleSize
 import io.legado.app.ui.book.readaloud.ReadAloudBarCapsuleSlot
@@ -187,6 +187,7 @@ fun MainScreen(
     capsuleAnchorPreview: io.legado.app.domain.model.PlaybackCapsuleState?,
     onOpenSettings: () -> Unit,
     onNavigateToCalibre: () -> Unit,
+    onOpenCalibreBook: (String) -> Unit,
     onNavigateToChat: () -> Unit,
     onNavigateToSearch: (String?) -> Unit,
     onNavigateToScopedSearch: (String) -> Unit,
@@ -870,8 +871,8 @@ fun MainScreen(
                                 animatedVisibilityScope = animatedVisibilityScope,
                             )
 
-                                MainDestination.Explore -> ExploreMainRoute(
-                                onOpenExploreShow = onNavigateToExploreShow,
+                                MainDestination.Explore -> LibraryHomeRoute(
+                                    onOpenExploreShow = onNavigateToExploreShow,
                                     onBookClick = { book, sharedCoverKey ->
                                         onNavigateToBookInfo(
                                             book.name,
@@ -882,15 +883,17 @@ fun MainScreen(
                                             sharedCoverKey,
                                         )
                                     },
-                                onOpenLogin = { sourceUrl ->
-                                    onNavigateToSourceLogin(
-                                        io.legado.app.ui.login.SourceLoginType.BookSource,
-                                        sourceUrl,
-                                    )
-                                },
-                                onOpenEdit = onNavigateToBookSourceEdit,
-                                onOpenSearch = onNavigateToScopedSearch,
-                            )
+                                    onOpenLogin = { sourceUrl ->
+                                        onNavigateToSourceLogin(
+                                            io.legado.app.ui.login.SourceLoginType.BookSource,
+                                            sourceUrl,
+                                        )
+                                    },
+                                    onOpenEdit = onNavigateToBookSourceEdit,
+                                    onOpenSearch = onNavigateToScopedSearch,
+                                    onOpenBook = onOpenCalibreBook,
+                                    onManageLibraries = onNavigateToCalibre,
+                                )
                             MainDestination.Rss -> RssRouteScreen(
                                 onOpenSort = { sourceUrl, sortUrl, key ->
                                     onNavigateToRssSort(sourceUrl, sortUrl, key)

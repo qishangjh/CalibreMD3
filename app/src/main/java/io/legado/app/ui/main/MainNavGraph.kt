@@ -548,6 +548,9 @@ fun MainActivity.mainEntryProvider(
             onNavigateToCalibre = {
                 onNavigateToRoute(MainRouteCalibre)
             },
+            onOpenCalibreBook = { bookUrl ->
+                onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl))
+            },
             onNavigateToChat = {
                 onNavigateToRoute(MainRouteAiChat())
             },

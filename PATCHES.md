@@ -74,3 +74,19 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - 抓取上限：单次刷新最多 200 页、20000 条目（避免异常 feed 无限翻页）；OPDS 目录若不提供“全部图书”入口，兜底合并最多 8 个导航 feed（每 feed 最多跟 3 页 next），可能不是全集，需用户配置指向书籍列表 feed 的地址。
 - Content Server 的正文直接使用 OPDS acquisition 链接（calibre 的 `/get/<fmt>/<id>` 直链），由 `OpdsLinkBlobStore` 复用 `CalibreBookLauncher` 的按需下载与缓存（缓存目录仍为 `cache/sources/<id>/calibre/books/`）。
 - Content Server 填首页地址即可，自动拼接 `/opds`；若地址已包含 `/opds` 或带 `--url-prefix` 前缀则原样保留。WebDAV 适配器目前仍只支持 Basic（未接 Digest）；Content Server / OPDS 已支持 Digest。
+
+## M5 · 「书库」Tab 聚合（2026-12-26）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `app/src/main/java/io/legado/app/ui/main/MainDestination.kt` | `Explore` 的 `labelId` 由 `R.string.discovery` 改为新增的 `R.string.library`（书库） | 原「发现」Tab 升级为「书库」，内部第一个子书库仍是「发现」 |
+| `app/src/main/java/io/legado/app/ui/main/MainPagerTopBar.kt` | `MainPagerPageChrome` / `MainPagerPageChromeEffect` 新增可选 `onTitleClick`；标题可点时尾部显示 `▾` 并包成 clickable | 书库 Tab 点顶栏切换子书库 |
+| `app/src/main/java/io/legado/app/ui/main/MainScreen.kt` | 新增参数 `onOpenCalibreBook`；`MainDestination.Explore` 分支由 `ExploreMainRoute` 改为 `LibraryHomeRoute` | 书库 Tab 容器 + 云端书籍打开阅读器 |
+| `app/src/main/java/io/legado/app/ui/main/MainNavGraph.kt` | `MainScreen(...)` 传入 `onOpenCalibreBook`（`MainRouteReadBook`） | 同上 |
+| `app/src/main/java/io/legado/app/ui/main/my/MyScreen.kt` | 移除「Calibre 书库」入口项（参数保留，避免调用点连锁改动） | 入口统一到「书库」Tab 顶栏弹层 |
+| `app/src/main/java/io/legado/app/feature/explore/ExploreMainRoute.kt` | 新增可选 `onTitleClick` 并透传给两处 chrome 注册 | 内置子书库沿用现实现，仅补顶栏点击 |
+| `app/src/main/java/io/legado/app/feature/calibre/CalibreScreen.kt` | `CalibreRoute` 新增 `embedded` / `onTitleClick` / `requestedSourceId` 参数：内嵌时改用 `MainPagerPageChromeEffect`（副标题 + 刷新 action，无自带顶栏），按 `requestedSourceId` 切换来源；非内嵌保留原 AppScaffold 形态 | 作为「书库」Tab 的 Calibre 子书库显示 |
+| `app/src/main/java/io/legado/app/di/calibreModule.kt` | 绑定 `LibrarySelectionStore`（DataStore）与 `LibraryHomeViewModel` | 子书库选择持久化 |
+| `app/src/main/res/values*/strings.xml` | 新增 `library*` 文案 | 同上 |
+
+新增文件：`data/source/calibre/LibrarySelectionStore.kt`、`feature/library/LibraryHomeContract.kt`、`feature/library/LibraryHomeViewModel.kt`、`feature/library/LibraryHomeRoute.kt`。
