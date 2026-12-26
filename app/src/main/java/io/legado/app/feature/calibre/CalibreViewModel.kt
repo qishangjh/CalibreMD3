@@ -45,7 +45,7 @@ class CalibreViewModel(
     private val _effects = MutableSharedFlow<CalibreEffect>(extraBufferCapacity = 16)
     val effects: SharedFlow<CalibreEffect> = _effects.asSharedFlow()
 
-    private var filter = LibFilter(limit = PAGE_SIZE)
+    private var filter = defaultFilter()
     private var loadJob: Job? = null
     private var loadGeneration = 0
     private var sourceMutationJob: Job? = null
@@ -73,16 +73,28 @@ class CalibreViewModel(
                 loadFirstPage()
             }
             is CalibreIntent.FilterChanged -> {
-                filter = LibFilter(
+                filter = filter.copy(
                     query = intent.query,
                     author = intent.author,
                     series = intent.series,
                     tag = intent.tag,
                     format = intent.format,
-                    sort = LibSort.TITLE,
-                    limit = PAGE_SIZE,
+                    offset = 0,
                 )
-                _uiState.update { it.copy(query = intent.query) }
+                _uiState.update {
+                    it.copy(
+                        query = intent.query,
+                        selAuthor = intent.author,
+                        selSeries = intent.series,
+                        selTag = intent.tag,
+                        selFormat = intent.format,
+                    )
+                }
+                loadFirstPage()
+            }
+            is CalibreIntent.SortChanged -> {
+                filter = filter.copy(sort = intent.sort, descending = intent.descending, offset = 0)
+                _uiState.update { it.copy(sort = intent.sort, descending = intent.descending) }
                 loadFirstPage()
             }
             CalibreIntent.Refresh -> refresh()
@@ -121,13 +133,19 @@ class CalibreViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             withContext(Dispatchers.IO) { sources.select(id) }
-            filter = LibFilter(limit = PAGE_SIZE)
+            filter = defaultFilter()
             updateIfCurrent(gen) {
                 it.copy(
                     books = persistentListOf(),
                     total = 0,
                     facets = CalibreFacetsUi(),
                     query = "",
+                    selAuthor = null,
+                    selSeries = null,
+                    selTag = null,
+                    selFormat = null,
+                    sort = LibSort.TIMESTAMP,
+                    descending = true,
                     syncMessage = null,
                     errorMessage = null,
                 )
@@ -217,13 +235,19 @@ class CalibreViewModel(
             if (wasActive) {
                 val gen = ++loadGeneration
                 loadJob?.cancel()
-                filter = LibFilter(limit = PAGE_SIZE)
+                filter = defaultFilter()
                 updateIfCurrent(gen) {
                     it.copy(
                         books = persistentListOf(),
                         total = 0,
                         facets = CalibreFacetsUi(),
                         query = "",
+                        selAuthor = null,
+                        selSeries = null,
+                        selTag = null,
+                        selFormat = null,
+                        sort = LibSort.TIMESTAMP,
+                        descending = true,
                         syncMessage = null,
                         errorMessage = null,
                     )
@@ -505,6 +529,9 @@ private fun LibrarySourceType.displayLabel(): String = when (this) {
     LibrarySourceType.CONTENT_SERVER -> "Calibre Content Server"
     LibrarySourceType.OPDS -> "OPDS"
 }
+
+private fun defaultFilter(): LibFilter =
+    LibFilter(sort = LibSort.TIMESTAMP, descending = true, limit = PAGE_SIZE)
 
 private fun toUiItem(book: CalibreBook): CalibreBookUiItem = CalibreBookUiItem(
     id = book.id,

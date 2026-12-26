@@ -203,3 +203,9 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 列表底部 contentPadding 改为 `120.dp.coerceAtLeast(LocalBottomOverlayPadding + 24.dp)`，修复「加载更多」被底栏遮挡。
 - `tools/jvm-verify` 77 例通过；`:app:assembleAppCoreDebug`（full-access）通过并重签 v1+v2+v3。
 
+### 2026-12-26 14:30：排序 / 标签跳转 / 详情页改版
+
+- 书库默认排序改为加入时间倒序（`LibSort.TIMESTAMP`, descending=true），并新增排序菜单（加入时间 / 书名 / 作者 / 系列 / 评分 / 文件大小）；筛选状态与排序统一搬到 `CalibreUiState`。
+- 详情页标签改为 `AssistChip`，点击后按该标签筛选并关闭详情页。
+- 详情页视觉重写：统一顶栏（AppScaffold + GlassSmallTopAppBar）、封面卡片、元数据卡、分区标题与圆角版本卡片，保持只读。
+

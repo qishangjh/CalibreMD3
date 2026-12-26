@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.topbar.GlassMediumFlexibleTopAppBar
+import io.legado.app.domain.model.LibSort
 import io.legado.app.ui.theme.LocalBottomOverlayPadding
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
@@ -110,10 +111,6 @@ fun CalibreRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var selectedAuthor by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedFormat by rememberSaveable { mutableStateOf<String?>(null) }
     var showSourceSheet by rememberSaveable { mutableStateOf(false) }
     var sheetPage by remember { mutableStateOf(SourceSheetPage.LIST) }
     var removeTarget by remember { mutableStateOf<LibrarySourceUi?>(null) }
@@ -167,44 +164,40 @@ fun CalibreRoute(
                 FilterMenuChip(
                     label = "作者",
                     values = state.facets.authors,
-                    selected = selectedAuthor,
+                    selected = state.selAuthor,
                     onSelect = { value ->
-                        selectedAuthor = value
                         viewModel.onIntent(
-                            CalibreIntent.FilterChanged(state.query, value, selectedSeries, selectedTag, selectedFormat),
+                            CalibreIntent.FilterChanged(state.query, value, state.selSeries, state.selTag, state.selFormat),
                         )
                     },
                 )
                 FilterMenuChip(
                     label = "系列",
                     values = state.facets.series,
-                    selected = selectedSeries,
+                    selected = state.selSeries,
                     onSelect = { value ->
-                        selectedSeries = value
                         viewModel.onIntent(
-                            CalibreIntent.FilterChanged(state.query, selectedAuthor, value, selectedTag, selectedFormat),
+                            CalibreIntent.FilterChanged(state.query, state.selAuthor, value, state.selTag, state.selFormat),
                         )
                     },
                 )
                 FilterMenuChip(
                     label = "标签",
                     values = state.facets.tags,
-                    selected = selectedTag,
+                    selected = state.selTag,
                     onSelect = { value ->
-                        selectedTag = value
                         viewModel.onIntent(
-                            CalibreIntent.FilterChanged(state.query, selectedAuthor, selectedSeries, value, selectedFormat),
+                            CalibreIntent.FilterChanged(state.query, state.selAuthor, state.selSeries, value, state.selFormat),
                         )
                     },
                 )
                 FilterMenuChip(
                     label = "格式",
                     values = state.facets.formats,
-                    selected = selectedFormat,
+                    selected = state.selFormat,
                     onSelect = { value ->
-                        selectedFormat = value
                         viewModel.onIntent(
-                            CalibreIntent.FilterChanged(state.query, selectedAuthor, selectedSeries, selectedTag, value),
+                            CalibreIntent.FilterChanged(state.query, state.selAuthor, state.selSeries, state.selTag, value),
                         )
                     },
                 )
@@ -237,10 +230,17 @@ fun CalibreRoute(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                SortMenu(
+                    sort = state.sort,
+                    descending = state.descending,
+                    onSelect = { sort, descending ->
+                        viewModel.onIntent(CalibreIntent.SortChanged(sort, descending))
+                    },
+                )
+                Spacer(Modifier.weight(1f))
                 TextButton(
                     onClick = { viewModel.onIntent(CalibreIntent.ToggleViewMode) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -500,6 +500,12 @@ fun CalibreRoute(
             onSelectFormat = { viewModel.onIntent(CalibreIntent.SelectSheetFormat(it)) },
             onDownloadAndRead = {
                 viewModel.onIntent(CalibreIntent.DownloadAndRead(sheetBook.id, state.sheetFormat))
+            },
+            onTagClick = { tag ->
+                viewModel.onIntent(
+                    CalibreIntent.FilterChanged(state.query, state.selAuthor, state.selSeries, tag, state.selFormat),
+                )
+                viewModel.onIntent(CalibreIntent.DismissBookSheet)
             },
             loadCover = { viewModel.loadCover(it) },
         )
@@ -978,6 +984,50 @@ private fun CalibreGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+private data class CalibreSortChoice(val sort: LibSort, val descending: Boolean, val label: String)
+
+private val CALIBRE_SORT_CHOICES = listOf(
+    CalibreSortChoice(LibSort.TIMESTAMP, true, "加入时间"),
+    CalibreSortChoice(LibSort.TITLE, false, "书名"),
+    CalibreSortChoice(LibSort.AUTHOR, false, "作者"),
+    CalibreSortChoice(LibSort.SERIES, false, "系列"),
+    CalibreSortChoice(LibSort.RATING, true, "评分"),
+    CalibreSortChoice(LibSort.SIZE, true, "文件大小"),
+)
+
+@Composable
+private fun SortMenu(sort: LibSort, descending: Boolean, onSelect: (LibSort, Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val current = CALIBRE_SORT_CHOICES.firstOrNull { it.sort == sort && it.descending == descending }
+        ?: CALIBRE_SORT_CHOICES.firstOrNull { it.sort == sort }
+        ?: CALIBRE_SORT_CHOICES.first()
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        ) {
+            Text(
+                text = "排序：${current.label}",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            CALIBRE_SORT_CHOICES.forEach { choice ->
+                val active = choice.sort == current.sort && choice.descending == current.descending
+                DropdownMenuItem(
+                    text = {
+                        Text(if (active) "✓ ${choice.label}" else choice.label)
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(choice.sort, choice.descending)
+                    },
+                )
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package io.legado.app.feature.calibre
 
 import androidx.compose.runtime.Stable
+import io.legado.app.domain.model.LibSort
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -80,6 +81,14 @@ data class CalibreUiState(
     val sheetFormat: String? = null,
     /** 书库列表展示方式：false 网格 / true 列表。 */
     val listMode: Boolean = false,
+    /** 当前筛选条件（下拉 chip 与详情页点标签共用）。 */
+    val selAuthor: String? = null,
+    val selSeries: String? = null,
+    val selTag: String? = null,
+    val selFormat: String? = null,
+    /** 当前排序；默认按加入时间倒序（CaliMob 口径）。 */
+    val sort: LibSort = LibSort.TIMESTAMP,
+    val descending: Boolean = true,
 )
 
 sealed interface CalibreIntent {
@@ -101,6 +110,7 @@ sealed interface CalibreIntent {
     data class DownloadAndRead(val bookId: Long, val format: String?) : CalibreIntent
     data class SelectSource(val id: String) : CalibreIntent
     data object ToggleViewMode : CalibreIntent
+    data class SortChanged(val sort: LibSort, val descending: Boolean) : CalibreIntent
     data class AddWebDavSource(
         val name: String,
         val baseUrl: String,

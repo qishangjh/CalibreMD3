@@ -166,3 +166,12 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `feature/calibre/CalibreScreen.kt` | 网格卡片加载封面；新增列表视图 `CalibreListRow` 与切换按钮；底部 `contentPadding` 按 `LocalBottomOverlayPadding` 预留（120dp 兜底） |
 | 测试 | `CalibreLibraryRepositoryTest`、`OpdsLibraryGatewayTest` 各补封面用例（jvm-verify 77 例） |
 
+## M5-H · 排序、标签跳转与书籍详情页改版（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `feature/calibre/CalibreContract.kt` | `CalibreUiState` 新增 `selAuthor/selSeries/selTag/selFormat/sort/descending`（默认 `LibSort.TIMESTAMP` 倒序）；新增 `SortChanged` intent |
+| `feature/calibre/CalibreViewModel.kt` | 默认 filter 改为 `defaultFilter()`（加入时间倒序）；`FilterChanged` 改为在原 filter 上 copy 并同步 sel* 状态（不再把排序重置为书名）；新增 `SortChanged`；切库/删库重置筛选与排序 |
+| `feature/calibre/CalibreScreen.kt` | 筛选 chip 改读 ViewModel 状态；新增 `SortMenu`（加入时间 / 书名 / 作者 / 系列 / 评分 / 文件大小）；详情页回调 `onTagClick` 触发筛选并关闭详情 |
+| `feature/calibre/CalibreBookDetail.kt` | 界面重写：`AppScaffold` + `GlassSmallTopAppBar`（统一顶栏）、封面卡片带阴影、元数据卡、`AssistChip` 标签（可点击）、分区标题、圆角版本卡片、底部按钮栏（含 `tonalElevation` 与只读说明） |
+
