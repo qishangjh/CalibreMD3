@@ -240,3 +240,12 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - README 重写：功能、构建（5500m 堆）、验证（79 例）、目录速览、**扩展钩子表**（新来源 / 批量下载 / 同步接入 / 流式搜索 / FTS / 持久化 / 图标 / 发布）。
 - 工作区清理：删除 `calimob-reference` 一次性分析产物与仓库构建缓存（`app/build`、`build`、`.gradle`、`.kotlin`、`tools/jvm-verify/build`），保留源码、文档与 APK。
 
+### 2026-12-26 19:5x：1.0.1-beta 收尾（关于界面 / 搜索排序 / 元数据）
+
+- 关于界面品牌化：链接与描述、贡献者、分享文案全部改为酷阅（qishangjh/CalibreMD3），移除 gedoor/HapeLee 上游痕迹。
+- 图标背景统一白底 `#FFFFFF`（原米色 / 淡绿已替换）。
+- 搜索：默认范围「书库」置顶（同桶内书库书籍优先，避免被多源网络书压后）；排序改为标题完全匹配 > 前缀 > 包含，同级按加入时间倒序。
+- 版本号 `3.26.34` → `1.0.1`，`VERSION_SUFFIX=1` 拼 `-beta`（versionName `1.0.1-beta`）。
+- 书库书籍加入书架后回写标签/作者/简介/来源名，修复元数据不完整、无标签；元数据行 value 显式 onSurface 修复夜间黑色。
+- 验证：jvm-verify 79/79；`compileAppCoreDebugKotlin` + `assembleAppCoreDebug` 通过；APK v1+v2+v3 签名，versionName `1.0.1-beta_debug`。
+

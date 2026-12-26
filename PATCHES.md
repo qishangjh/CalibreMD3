@@ -219,3 +219,18 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `App.kt` | 启动时 `LauncherIconHelp.sync(get<AppShellSettingsGateway>().currentSettings.launcherIcon)` |
 | `res/values*/arrays.xml`、`res/values/array_values.xml` | `icon_names` / `icons` 数组缩减为两项 |
 
+## M8 · 关于界面品牌化 + 搜索排序 + 版本 1.0.1-beta + 元数据修复（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `ui/about/AboutScreen.kt`、`ui/about/MiuixAboutScreen.kt` | 项目主页 / GitHub / 贡献者链接由 `HapeLee/legado-with-MD3` 改为 `qishangjh/CalibreMD3` |
+| `help/update/AppUpdateGitHub.kt` | 检查更新仓库 `repoPath` 改为 `qishangjh/CalibreMD3` |
+| `res/values*/strings.xml`（values / zh-rCN / zh-rTW / zh-rHK） | `about_description`、`app_share_description`、`contributors_summary` 改为酷阅品牌文案 |
+| `res/values/colors.xml` | `ic_launcher_background` / `ic_launcher_background_alt` 改为 `#FFFFFF` 白底 |
+| `app/version.properties`、`app/build.gradle.kts` | 版本 `3.26.34` → `1.0.1`；`VERSION_SUFFIX=1` 时 versionName 追加 `-beta` |
+| `domain/usecase/SearchBooksUseCase.kt` | `SearchResultMerger` 排序重构：桶优先级「标题完全匹配 > 前缀 > 包含 > 其他」；桶内「书库（`calibre://`）置顶，再按加入时间倒序」，替换原「按来源数降序」 |
+| `data/repository/CalibreBookSearchProviderImpl.kt` | 书库搜索结果 `time` 用 Calibre `timestamp` 解析（ISO / 空格 / 纯日期回退当前时间），让「加入时间倒序」生效 |
+| `data/repository/CalibreShelfRepository.kt` | 新增 `applyMetadata`：加入书架后回写标签（tags→kind）、作者、简介、来源名（书库 · 来源名） |
+| `feature/calibre/CalibreViewModel.kt` | `prepareBook` 导入成功后调用 `applyMetadata` 回写元数据 |
+| `ui/book/info/UnifiedBookInfoScreen.kt`、`feature/calibre/CalibreBookDetail.kt` | 元数据行 value 文字显式 `onSurface` 颜色，修复夜间模式字体黑色 |
+

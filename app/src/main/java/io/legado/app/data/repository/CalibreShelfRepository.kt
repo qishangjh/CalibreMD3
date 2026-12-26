@@ -2,6 +2,8 @@ package io.legado.app.data.repository
 
 import io.legado.app.data.appDb
 import io.legado.app.data.source.calibre.CalibreShelfLinkStore
+import io.legado.app.data.source.calibre.CalibreSearchSource
+import io.legado.app.domain.model.CalibreBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,6 +46,21 @@ class CalibreShelfRepository(
     fun saveLink(sourceId: String, bookId: Long, format: String, bookUrl: String) {
         links.put(sourceId, bookId, format, bookUrl)
     }
+
+    /** 加入书架后回写 Calibre 元数据（标签/作者/简介/来源名），修复本地导入时元数据缺失。 */
+    suspend fun applyMetadata(bookUrl: String, book: CalibreBook, sourceName: String) =
+        withContext(Dispatchers.IO) {
+            val local = appDb.bookDao.getBook(bookUrl) ?: return@withContext
+            if (book.authors.isNotEmpty()) local.author = book.authors.joinToString("、")
+            if (book.tags.isNotEmpty()) local.kind = book.tags.joinToString(",")
+            if (book.intro.isNotBlank()) local.intro = book.intro
+            local.originName = if (sourceName.isNotBlank()) {
+                "${CalibreSearchSource.NAME} · $sourceName"
+            } else {
+                CalibreSearchSource.NAME
+            }
+            appDb.bookDao.update(local)
+        }
 
     suspend fun remove(sourceId: String, bookId: Long, format: String) = withContext(Dispatchers.IO) {
         val url = links.get(sourceId, bookId, format)

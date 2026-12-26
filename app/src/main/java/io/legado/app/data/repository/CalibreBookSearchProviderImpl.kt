@@ -56,6 +56,7 @@ class CalibreBookSearchProviderImpl(
                                     kind = book.tags.joinToString(",").takeIf { it.isNotBlank() },
                                     coverUrl = null,
                                     intro = book.intro.takeIf { it.isNotBlank() },
+                                    time = parseTimestamp(book.timestamp),
                                 )
                             }
                         }
@@ -68,5 +69,20 @@ class CalibreBookSearchProviderImpl(
 
     private companion object {
         const val SEARCH_LIMIT = 50
+
+        /** 把 Calibre 的 timestamp（ISO / 空格分隔 / 纯日期）解析为 epoch millis，失败回退当前时间。 */
+        private fun parseTimestamp(value: String): Long {
+            val s = value.trim()
+            if (s.isEmpty()) return System.currentTimeMillis()
+            return runCatching { java.time.Instant.parse(s).toEpochMilli() }
+                .recoverCatching {
+                    java.time.Instant.parse(s.replaceFirst(" ", "T")).toEpochMilli()
+                }
+                .recoverCatching {
+                    java.time.LocalDate.parse(s.take(10))
+                        .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+                }
+                .getOrDefault(System.currentTimeMillis())
+        }
     }
 }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FAF5EA</color>
-    <color name="ic_launcher_background_alt">#EDF4EC</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="ic_launcher_background_alt">#FFFFFF</color>
     <color name="ic_st_aloud_background">#D7D7D7</color>
 
     <!--    GR Theme-->
