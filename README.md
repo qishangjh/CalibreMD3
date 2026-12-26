@@ -103,12 +103,12 @@
 
 ### 1. 下载与安装
 
-前往 [Releases](https://github.com/qishangjh/CalibreMD3/releases) 下载最新 Beta：
+前往 [Releases](https://github.com/qishangjh/CalibreMD3/releases) 下载最新正式版：
 
 | 安装包 | 适用场景 |
 |---|---|
-| legado-1.0.1-beta.1-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（ARM64） |
-| legado-1.0.1-beta.1-core-universal.apk | 不确定设备 ABI，或需要通用安装包时使用 |
+| legado-1.1.1227-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（ARM64） |
+| legado-1.1.1227-core-universal.apk | 不确定设备 ABI，或需要通用安装包时使用 |
 
 安装包为 **正式签名构建**（Release 变体 + R8），不是 Google Play 正式发行包；`comic` 后缀为漫画增强版（内置本地 OCR/擦除/气泡检测）。**从早期 debug 签名 Beta 升级的用户**：旧 Beta 包名为 `io.legato.kazusa.calibre.debug`，与新版 `io.github.qishangjh.kureader` 不同，两者可以并存安装、不强制卸载；但旧版里的书架、阅读进度与设置不会自动带过去，可在旧版「设置 → 备份」导出后在新版恢复，或重新添加书库来源。
 
