@@ -89,10 +89,10 @@ fun CalibreBookDetailScreen(
     onFindSource: (Long) -> Unit,
     onOpenLegadoBook: (CalibreSwitchCandidateUi) -> Unit,
     onTagClick: (String) -> Unit,
-    loadCover: suspend (Long) -> ImageBitmap?,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, sourceKey) {
-        value = loadCover(book.id)
+    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
+        value = loadCover(book.id, book.coverPath)
     }
     var expandedIntro by rememberSaveable(book.id) { mutableStateOf(false) }
     var showFormatSheet by rememberSaveable(book.id) { mutableStateOf(false) }

@@ -4,6 +4,9 @@ import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.CalibreFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 
 /** 将已落盘书籍交给上游导入器，返回导入后的 Book.bookUrl。 */
@@ -46,11 +49,15 @@ class CalibreBookLauncher(
         try {
             part.outputStream().use { out ->
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = source.read(buffer, 0, buffer.size)
                     if (read < 0) break
                     if (read > 0) out.write(buffer, 0, read)
                 }
             }
+        } catch (e: CancellationException) {
+            part.delete()
+            throw e
         } finally {
             source.close()
         }

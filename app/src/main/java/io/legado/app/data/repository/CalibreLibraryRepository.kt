@@ -2,6 +2,7 @@ package io.legado.app.data.repository
 
 import io.legado.app.data.source.calibre.CalibreMetadataReader
 import io.legado.app.data.source.calibre.CalibreQueryRunner
+import io.legado.app.data.source.calibre.isNotFound
 import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
 import io.legado.app.domain.gateway.CalibreLibraryGateway
@@ -11,8 +12,13 @@ import io.legado.app.domain.model.LibFacets
 import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibPage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -30,8 +36,14 @@ class CalibreLibraryRepository(
 ) : CalibreLibraryGateway {
 
     private val mutex = Mutex()
+    private val flightMutex = Mutex()
+    /** 保护 reader/hash/指纹/closed 的内存状态切换，使非 suspend 的 close() 也能与刷新原子互斥。 */
+    private val stateLock = Any()
+    private var inFlight: CompletableDeferred<CalibreSyncResult>? = null
+    @Volatile private var closed = false
     @Volatile private var reader: CalibreMetadataReader? = null
     @Volatile private var currentHash: String? = null
+    @Volatile private var currentFingerprint: Fingerprint? = null
     @Volatile private var currentSnapshot: String? = null
 
     override suspend fun books(filter: LibFilter): LibPage =
@@ -43,16 +55,19 @@ class CalibreLibraryRepository(
 
     override suspend fun isReady(): Boolean = reader != null
 
-    /** 书目录下的 cover.jpg（只读）；超过 8 MB 或失败按无封面处理。 */
-    override suspend fun cover(bookId: Long): ByteArray? {
-        val book = reader?.findBook(bookId) ?: return null
-        val path = book.coverPath ?: return null
+    /**
+     * 书目录下的 cover.jpg（只读）。无封面或远端 404 返回 null（调用方记 missing）；
+     * 其它读取失败（超时/5xx/鉴权/IO）向上抛，避免误记 missing。
+     */
+    override suspend fun cover(bookId: Long, coverPath: String?): ByteArray? {
+        val path = coverPath ?: reader?.coverPath(bookId) ?: return null
         return try {
             val source = blobs.open(path)
             try {
                 val out = ByteArrayOutputStream()
                 val buffer = ByteArray(16 * 1024)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = source.read(buffer, 0, buffer.size)
                     if (read < 0) break
                     if (read > 0) {
@@ -67,27 +82,94 @@ class CalibreLibraryRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null
+            if (isNotFound(e)) null else throw e
         }
     }
 
     /** 从磁盘恢复上次持久化的书库快照（进程重启后首屏立即有数据）；没有可用快照返回 false。 */
     override suspend fun restoreSnapshot(): Boolean = mutex.withLock {
+        if (closed) return@withLock false
         if (reader != null) return@withLock true
         tryRestoreLocked()
     }
 
-    override suspend fun refresh(): CalibreSyncResult = mutex.withLock {
+    /**
+     * 并发/连续调用合并为一次在途刷新，后到者等待同一结果。
+     * 实际刷新在 mutex 内串行执行；收尾清理放进 NonCancellable，避免取消时 inFlight 永不释放。
+     */
+    override suspend fun refresh(): CalibreSyncResult {
+        while (true) {
+            val (flight, owner) = flightMutex.withLock {
+                val existing = inFlight
+                if (existing != null) {
+                    existing to false
+                } else {
+                    CompletableDeferred<CalibreSyncResult>().also { inFlight = it } to true
+                }
+            }
+            if (!owner) {
+                val joined = try {
+                    flight.await()
+                } catch (e: CancellationException) {
+                    // 自己在途被取消则继续抛出；在途任务被取消则重新抢一次，避免永久等待
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+                if (joined != null) return joined
+                continue
+            }
+            try {
+                val result = mutex.withLock { refreshLocked() }
+                flight.complete(result)
+                return result
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) {
+                    flightMutex.withLock { if (inFlight === flight) inFlight = null }
+                    flight.cancel(e)
+                }
+                throw e
+            } catch (t: Throwable) {
+                withContext(NonCancellable) {
+                    flightMutex.withLock { if (inFlight === flight) inFlight = null }
+                    flight.completeExceptionally(t)
+                }
+                throw t
+            } finally {
+                withContext(NonCancellable) {
+                    flightMutex.withLock { if (inFlight === flight) inFlight = null }
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshLocked(): CalibreSyncResult {
+        if (closed) return closedResult()
         if (reader == null) tryRestoreLocked()
         val targetDir = File(cacheDir, "calibre").apply { mkdirs() }
         val snapshotFile = File(targetDir, SNAPSHOT_NAME)
         val tempFile = File(targetDir, "metadata.${UUID.randomUUID()}.tmp")
+        val partFile = File(targetDir, "${tempFile.name}.part")
         try {
+            // 先探测远端指纹（size + cTag）；一致且本地已有可用快照时不下载
+            val fingerprint = probeFingerprint()
+            if (fingerprint != null && reader != null && fingerprint == currentFingerprint) {
+                return CalibreSyncResult(
+                    updated = false,
+                    bookCount = currentBookCount(),
+                    dbHash = currentHash.orEmpty(),
+                    usedCachedSnapshot = true,
+                )
+            }
+
             val digest = downloadMetadata(tempFile)
             val hash = digest.joinToString("") { "%02x".format(it) }
             if (hash == currentHash && reader != null) {
                 tempFile.delete()
-                return@withLock CalibreSyncResult(
+                // 探测失败（fingerprint=null）时不要抹掉原本有效的指纹
+                if (fingerprint != null && writeHashFile(targetDir, hash, fingerprint)) {
+                    currentFingerprint = fingerprint
+                }
+                return CalibreSyncResult(
                     updated = false,
                     bookCount = currentBookCount(),
                     dbHash = hash,
@@ -95,36 +177,23 @@ class CalibreLibraryRepository(
                 )
             }
 
-            // 先验证临时文件里是一个可读的元数据库
-            val probeRunner = openRunner(tempFile.absolutePath)
-            val probeReader = CalibreMetadataReader(probeRunner)
+            // 双缓冲：新快照先写到独立临时文件并完成打开与校验，磁盘/内存状态均未改动
+            val newReader = CalibreMetadataReader(openRunner(tempFile.absolutePath))
             val count: Int = try {
-                probeReader.queryBooks(LibFilter(limit = 1)).total
-            } finally {
-                probeReader.close()
+                newReader.queryBooks(LibFilter(limit = 1)).total
+            } catch (t: Throwable) {
+                runCatching { newReader.close() }
+                throw t
             }
-
-            val oldReader = reader
-            reader = null
-            oldReader?.close()
-
-            // 原子替换稳定快照路径，新 reader 始终打开 metadata.db 本身，避免持有临时文件名
-            writeHashFile(targetDir, hash)
-            if (snapshotFile.exists()) snapshotFile.delete()
-            if (!tempFile.renameTo(snapshotFile)) {
-                tempFile.copyTo(snapshotFile, overwrite = true)
-                tempFile.delete()
-            }
-
-            val newReader = CalibreMetadataReader(openRunner(snapshotFile.absolutePath))
-            reader = newReader
-            currentHash = hash
-            currentSnapshot = snapshotFile.absolutePath
-            CalibreSyncResult(updated = true, bookCount = count, dbHash = hash, usedCachedSnapshot = false)
+            return commitSnapshot(targetDir, snapshotFile, tempFile, hash, fingerprint, newReader, count)
+        } catch (e: CancellationException) {
+            tempFile.delete()
+            partFile.delete()
+            throw e
         } catch (t: Throwable) {
             tempFile.delete()
-            File(targetDir, "${tempFile.name}.part").delete()
-            CalibreSyncResult(
+            partFile.delete()
+            return CalibreSyncResult(
                 updated = false,
                 bookCount = currentBookCount(),
                 dbHash = currentHash.orEmpty(),
@@ -134,16 +203,82 @@ class CalibreLibraryRepository(
         }
     }
 
+    /**
+     * 临界区内原子提交新快照：替换 metadata.db → 写指纹 → 切换内存 reader/状态。
+     * 任一步失败都回滚磁盘并保留旧 reader、旧 hash 与旧指纹。
+     */
+    private fun commitSnapshot(
+        targetDir: File,
+        snapshotFile: File,
+        newFile: File,
+        hash: String,
+        fingerprint: Fingerprint?,
+        newReader: CalibreMetadataReader,
+        count: Int,
+    ): CalibreSyncResult {
+        synchronized(stateLock) {
+            if (closed) {
+                runCatching { newReader.close() }
+                newFile.delete()
+                throw IllegalStateException("书库已关闭")
+            }
+            val hashFile = File(targetDir, HASH_NAME)
+            val oldHashText = runCatching { hashFile.readText() }.getOrNull()
+            val backup = File(targetDir, "$SNAPSHOT_NAME.bak")
+            backup.delete()
+            val hadOld = snapshotFile.isFile
+            if (hadOld && !snapshotFile.renameTo(backup)) {
+                runCatching { newReader.close() }
+                newFile.delete()
+                throw IllegalStateException("旧快照备份失败")
+            }
+            var placed = newFile.renameTo(snapshotFile)
+            if (!placed) {
+                placed = runCatching { newFile.copyTo(snapshotFile, overwrite = true) }.isSuccess
+                newFile.delete()
+            }
+            if (!placed) {
+                if (hadOld) backup.renameTo(snapshotFile)
+                runCatching { newReader.close() }
+                throw IllegalStateException("新快照落盘失败")
+            }
+            if (!writeHashFile(targetDir, hash, fingerprint)) {
+                // 回滚磁盘：恢复旧快照与旧 hash，内存状态保持不动
+                snapshotFile.delete()
+                if (hadOld) backup.renameTo(snapshotFile)
+                if (oldHashText != null) {
+                    runCatching { hashFile.writeText(oldHashText) }
+                } else {
+                    runCatching { hashFile.delete() }
+                }
+                runCatching { newReader.close() }
+                throw IllegalStateException("写入指纹失败")
+            }
+            val oldReader = reader
+            reader = newReader
+            currentHash = hash
+            currentFingerprint = fingerprint
+            currentSnapshot = snapshotFile.absolutePath
+            backup.delete()
+            runCatching { oldReader?.close() }
+            return CalibreSyncResult(updated = true, bookCount = count, dbHash = hash, usedCachedSnapshot = false)
+        }
+    }
+
     /** 尝试打开上次落盘的稳定快照；失败则清理残留文件。调用方需持有 mutex。 */
     private fun tryRestoreLocked(): Boolean {
+        if (closed) return false
         val dir = File(cacheDir, "calibre")
         val snapshotFile = File(dir, SNAPSHOT_NAME)
+        val backupFile = File(dir, "$SNAPSHOT_NAME.bak")
         val hashFile = File(dir, HASH_NAME)
+        // 提交中断遗留的备份优先还原
+        if (!snapshotFile.isFile && backupFile.isFile) backupFile.renameTo(snapshotFile)
         // 清理旧版本遗留的临时快照文件
         runCatching {
             dir.listFiles { f ->
                 f.name.startsWith("metadata.") && f.name != SNAPSHOT_NAME && f.name != HASH_NAME &&
-                    (f.name.endsWith(".db") || f.name.endsWith(".tmp"))
+                    (f.name.endsWith(".db") || f.name.endsWith(".tmp") || f.name.endsWith(".bak"))
             }?.forEach { it.delete() }
             dir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
         }
@@ -156,9 +291,17 @@ class CalibreLibraryRepository(
                 restored.close()
                 throw t
             }
-            reader = restored
-            currentSnapshot = snapshotFile.absolutePath
-            currentHash = if (hashFile.isFile) hashFile.readText().trim().ifBlank { null } else null
+            val meta = readHashFile(hashFile)
+            synchronized(stateLock) {
+                if (closed) {
+                    runCatching { restored.close() }
+                    return false
+                }
+                reader = restored
+                currentSnapshot = snapshotFile.absolutePath
+                currentHash = meta.first
+                currentFingerprint = meta.second
+            }
             true
         } catch (t: Throwable) {
             runCatching { snapshotFile.delete() }
@@ -167,20 +310,79 @@ class CalibreLibraryRepository(
         }
     }
 
-    private fun writeHashFile(dir: File, hash: String) {
-        runCatching {
-            val tmp = File(dir, "$HASH_NAME.tmp")
-            tmp.writeText(hash)
-            val target = File(dir, HASH_NAME)
-            if (target.exists()) target.delete()
-            tmp.renameTo(target)
+    /** 探测失败（不支持 list、字段缺失、网络异常）一律返回 null，退回完整下载。 */
+    private suspend fun probeFingerprint(): Fingerprint? {
+        val path = metadataPath.trim('/')
+        val dir = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        return try {
+            val entry = blobs.list(dir).firstOrNull { !it.isDir && it.name == name } ?: return null
+            val cTag = entry.cTag?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            // size 缺失（0）时仍可用 cTag 判定
+            Fingerprint(entry.size.coerceAtLeast(0L), cTag)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            null
         }
     }
 
-    fun close() {
-        reader?.close()
-        reader = null
+    /** 返回是否成功写入；失败时由调用方回滚，避免出现"新 db + 旧指纹"。 */
+    private fun writeHashFile(dir: File, hash: String, fingerprint: Fingerprint?): Boolean = try {
+        val tmp = File(dir, "$HASH_NAME.tmp")
+        // 第一行 hash；第二、三行为探测指纹（size / cTag），缺省为空表示不可判
+        val text = listOf(
+            hash,
+            fingerprint?.size?.toString().orEmpty(),
+            fingerprint?.cTag?.replace('\n', ' ').orEmpty(),
+        ).joinToString("\n")
+        tmp.writeText(text)
+        val target = File(dir, HASH_NAME)
+        if (target.exists()) target.delete()
+        if (tmp.renameTo(target)) {
+            true
+        } else {
+            tmp.delete()
+            false
+        }
+    } catch (t: Throwable) {
+        false
     }
+
+    /** 兼容旧格式（纯 hash 单行）：解析不到指纹时指纹视为未知，下次走完整下载。 */
+    private fun readHashFile(file: File): Pair<String?, Fingerprint?> {
+        if (!file.isFile) return null to null
+        val text = runCatching { file.readText() }.getOrNull()?.trim().orEmpty()
+        if (text.isEmpty()) return null to null
+        val lines = text.split('\n').map { it.trim() }
+        val hash = lines.firstOrNull()?.takeIf { it.isNotEmpty() }
+        if (lines.size < 3) return hash to null
+        val size = lines[1].toLongOrNull() ?: return hash to null
+        val cTag = lines[2].takeIf { it.isNotEmpty() } ?: return hash to null
+        return hash to Fingerprint(size.coerceAtLeast(0L), cTag)
+    }
+
+    /** 关闭仓库：与刷新切换互斥，清空全部状态，避免已关闭仓库被复活。 */
+    fun close() {
+        synchronized(stateLock) {
+            closed = true
+            runCatching { reader?.close() }
+            reader = null
+            currentHash = null
+            currentFingerprint = null
+            currentSnapshot = null
+        }
+    }
+
+    private fun closedResult(): CalibreSyncResult = CalibreSyncResult(
+        updated = false,
+        bookCount = 0,
+        dbHash = "",
+        usedCachedSnapshot = false,
+        error = "书库已关闭",
+    )
+
+    private data class Fingerprint(val size: Long, val cTag: String)
 
     private companion object {
         const val MAX_COVER_BYTES = 8 * 1024 * 1024
@@ -198,6 +400,7 @@ class CalibreLibraryRepository(
         try {
             File(target.parentFile, "${target.name}.part").outputStream().use { out ->
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = source.read(buffer, 0, buffer.size)
                     if (read < 0) break
                     if (read > 0) {
