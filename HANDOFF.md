@@ -234,3 +234,9 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - Manifest 只保留 LauncherW / Launcher0 两个别名；删除 Launcher1..6 与旧矢量资源。
 - 验证：jvm-verify 79 例通过；`assembleAppCoreDebug` 通过并重签 v1+v2+v3。
 
+### 2026-12-26 16:0x：Beta 发布与收尾
+
+- 最新版以 GitHub Release **酷阅 KUreader Beta**（tag `kureader-beta-20261226`）发布，含 arm64 / universal APK。
+- README 重写：功能、构建（5500m 堆）、验证（79 例）、目录速览、**扩展钩子表**（新来源 / 批量下载 / 同步接入 / 流式搜索 / FTS / 持久化 / 图标 / 发布）。
+- 工作区清理：删除 `calimob-reference` 一次性分析产物与仓库构建缓存（`app/build`、`build`、`.gradle`、`.kotlin`、`tools/jvm-verify/build`），保留源码、文档与 APK。
+
