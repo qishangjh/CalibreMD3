@@ -57,6 +57,7 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - M1 测试：`app/src/test/java/io/legado/app/data/source/calibre/webdav/{WebDavTestServer,WebDavBlobStoreTest}.kt`、`app/src/test/java/io/legado/app/data/repository/{CalibreSourceManagerTest,CalibreSourceRuntimeFactoryTest}.kt`
 - M1-B 协议来源：`app/src/main/java/io/legado/app/data/source/calibre/HttpAuth.kt`、`app/src/main/java/io/legado/app/data/source/calibre/opds/{OpdsFeed,OpdsClient,OpdsLibraryGateway}.kt`
 - M1-B 测试：`app/src/test/java/io/legado/app/data/source/calibre/opds/{OpdsTestServer,OpdsFeedParserTest,OpdsLibraryGatewayTest}.kt`
+- 交接资产：`HANDOFF.md`（进度/架构/验证/下一步）、`tools/jvm-verify/`（仓库内纯 JVM 验证工程）、`docs/dev/calibre-md3/`（原始需求文档归档）
 
 ## M1 变更说明（不改上游文件）
 

@@ -1,0 +1,160 @@
+# CalibreMD3 交接文档（HANDOFF）
+
+> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-26，对应 `main` = `133b8f263`。
+> 先读本文件，再按需查 `PATCHES.md`（上游改动登记）与 `docs/dev/calibre-md3/`（原始需求书）。
+
+## 1. 项目一句话
+
+基于上游 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（基线 `d0975f3`）的独立分支，做 **Calibre 云书库安卓客户端**：手机上浏览远端 Calibre 书库（`metadata.db` 或 OPDS），按需下载正文，交给 Legado 阅读器打开。包名 `io.legato.kazusa.calibre`（debug 为 `.debug`），可与官方 Legado 共存。
+
+- 私有仓库：`qishangjh/CalibreMD3`，分支 `main`
+- 本地 `origin` **保持上游地址不动**，推送私有仓库时用临时 URL（见 §8）
+- 需求文档已归档：`docs/dev/calibre-md3/项目书.md`、`docs/dev/calibre-md3/全来源方案.md`
+
+## 2. 里程碑进度
+
+| 批次 | 状态 | 提交 | 内容 |
+|---|---|---|---|
+| **M0** | ✅ 完成 | `89fc775`、`70dafc8`、`4f9ca81` | 出包改造（去 Firebase、独立 applicationId、禁更新）、只读 SQLite 元数据内核（SQL 下推搜索/分面/排序/分页）、OneDrive 适配（设备码 OAuth、Keystore 加密 token、429 退避、共享目录）、多格式按需下载 + 导入阅读闭环、OneDrive 默认配置复用 `Calibre-Cloud-Format-Sync` |
+| **M1** | ✅ 完成 | `1ff79d9`、`133b8f2` | 两层抽象之上的多书库管理（DataStore 持久化 + Keystore 存密码 + 每来源独立缓存）、WebDAV、Calibre Content Server、通用 OPDS、Basic/Digest 认证、书库页来源弹层与设备码授权对话框 |
+| **M2** | ⬜ 未开始 | — | Google Drive / Dropbox / Box 三家云盘（OAuth + BlobStore 适配） |
+| **M3** | ⬜ 未开始 | — | FTP / SFTP / SMB |
+| **M4** | ⬜ 未开始 | — | Wi-Fi 接收（桌面 Calibre 无线推书）、标注笔记、分面补齐 |
+
+书库页上未实现来源目前置灰并标“即将支持”（`CalibreScreen.kt` 的 `SOURCE_TYPE_CHOICES`），不要留假入口。
+
+## 3. 架构地图
+
+```
+feature/calibre (Compose Screen + ViewModel + Contract, UDF)
+        │ intent / effect
+        ▼
+CalibreSourceManager ──(DataStore: calibre_library_sources) ── 来源列表 + 当前来源
+        │ 通过 CalibreSourceRuntimeFactory 按来源类型创建
+        ├── 文件型来源（OneDrive / WebDAV）
+        │     BlobStore → CalibreLibraryRepository → CalibreMetadataReader(SQLite 只读)
+        │                                         └ CalibreBookLauncher（下载缓存→导入→阅读器）
+        └── 协议型来源（CONTENT_SERVER / OPDS）
+              OpdsClient(HttpAuthClient) → OpdsLibraryGateway（内存搜索/分面/分页）
+                                         └ CalibreBookLauncher(OpdsLinkBlobStore)
+```
+
+| 路径 | 职责 |
+|---|---|
+| `domain/model/CalibreLibraryModels.kt` | 领域模型：`CalibreBook/CalibreFormat/LibFilter/LibPage/LibFacets/LibrarySourceConfig/LibrarySourceType` 等 |
+| `domain/gateway/{MetadataProvider,BlobStore,CalibreLibraryGateway}.kt` | 三个窄接口：元数据查询、字节存储、可刷新的书库网关 |
+| `data/source/calibre/CalibreMetadataReader.kt` | 只读 `metadata.db`：schema 探测、字段白名单、新旧表结构降级、SQL 下推查询 + 分面 |
+| `data/source/calibre/CalibreQueryRunner.kt` | SQL 执行平台接口（Android 用 `AndroidCalibreQueryRunner`，JVM 测试用 JDBC） |
+| `data/source/calibre/CalibreLibraryRepository.kt` | 刷新编排：下载 `metadata.db` → SHA-256 去重 → 打开新句柄 → 原子切换；失败保留旧快照 |
+| `data/source/calibre/CalibreBookLauncher.kt` | 选格式（EPUB > MOBI > AZW3 > PDF > TXT）→ 按需下载到缓存 → 调用导入器返回 `bookUrl` |
+| `data/source/calibre/HttpTransport.kt` + `OkHttpTransport.kt` | 通用 HTTP 抽象；生产用 OkHttp，**关闭自动重定向**；`OneDriveHttp.kt` 保留 typealias 兼容 |
+| `data/source/calibre/HttpAuth.kt` | `HttpAuthClient`：Basic / Digest(MD5, qop=auth)、手动重定向、仅同源带 Authorization |
+| `data/source/calibre/WebDavBlobStore.kt` | WebDAV：PROPFIND 列目录、GET + Range、PUT；仅 Basic |
+| `data/source/calibre/OneDrive*.kt` | `OneDriveDefaults`（默认配置/配额校验）、`OneDriveAuthClient`（设备码/刷新）、`OneDriveBlobStore`（children 分页、downloadUrl、共享、429 退避）、`OneDriveAuthorizer` |
+| `data/source/calibre/opds/{OpdsFeed,OpdsClient,OpdsLibraryGateway}.kt` | Atom/OPDS 1.x 解析、认证客户端、目录发现与抓取、内存检索网关、`OpdsLinkBlobStore` |
+| `data/source/calibre/{PrefixedBlobStore,LibrarySourceStore,DataStoreLibrarySourceStore}.kt` | 目录前缀装饰、来源持久化接口与 DataStore 实现 |
+| `data/security/AndroidOneDriveTokenStore.kt`、`AndroidLibrarySecretStore.kt` | Keystore AES-GCM 加密存储：OneDrive token、WebDAV/OPDS 密码 |
+| `data/repository/CalibreSourceManager.kt` | 来源增删切换、默认来源兜底、活动来源状态流 |
+| `data/repository/CalibreSourceRuntime.kt` | `SourceRuntimeFactory`：按类型装配 Gateway / Launcher，隔离来源缓存目录 |
+| `di/calibreModule.kt` | Koin 绑定 |
+| `feature/calibre/{CalibreContract,CalibreViewModel,CalibreScreen}.kt` | 书库页 UDF：状态、意图、效果；来源弹层、来源表单、OneDrive 设备码授权对话框 |
+| `tools/jvm-verify/` | 脱离 Android 的纯 JVM 单测工程（52 用例，秒级反馈），见 §6 |
+
+上游挂载点（3 处，改动细节全部登记在 `PATCHES.md`）：`App.kt` 启动 Koin 注册 `calibreModule`；`MainNavKey/MainNavGraph` 新增 `MainRouteCalibre` 并接入 `MainRouteReadBook`；`MainScreen/MyScreen` 增加“Calibre 书库”入口。其余 Calibre 代码全为新文件。
+
+## 4. 来源矩阵与接入状态
+
+| 来源 | 元数据/列表 | 正文 | 认证 | 状态 |
+|---|---|---|---|---|
+| OneDrive | `metadata.db`（Graph children/content + 共享 `/shares`） | downloadUrl + Range | 设备码 OAuth；token Keystore 加密 | ✅ |
+| WebDAV | `metadata.db`（PROPFIND/GET） | GET + Range | Basic | ✅（未接 Digest） |
+| Calibre Content Server | `/opds` Atom（兼容 xhtml 内 `RATING:/TAGS:/SERIES:` 行） | acquisition `/get/<fmt>/<id>` 直链 | Basic / Digest | ✅ |
+| 通用 OPDS | 根 feed 自动发现“全部图书”或合并导航 feed | acquisition 直链 | Basic / Digest | ✅（见限制） |
+| Google Drive / Dropbox / Box | — | — | — | ⬜ M2 |
+| FTP / SFTP / SMB | — | — | — | ⬜ M3 |
+| Wi-Fi 接收 | — | — | — | ⬜ M4 |
+
+**新增一个来源要动 6 处**：
+1. `LibrarySourceType` 加枚举；
+2. 新增 `BlobStore`（若元数据是 `metadata.db`）或 `MetadataProvider`（协议型），能复用 `HttpTransport` 就复用；
+3. `CalibreSourceRuntimeFactory.create()` 加装配分支，缓存目录用 `cache/sources/<safeSegment(id)>`；
+4. `CalibreSourceManager` 加 `addXxx(...)`（含 URL 校验、密码写 `LibrarySecretStore`、失败回收 secret），并更新 `CalibreScreen` 的 `SOURCE_TYPE_CHOICES` 与表单；
+5. `CalibreContract` / `CalibreViewModel` / `CalibreScreen` 加对应 intent 与表单；
+6. 补测试：仿真服务器 + `InMemoryLibrarySourceStore` / `InMemoryLibrarySecretStore`，并把新文件加进 `tools/jvm-verify/build.gradle.kts` 的 include 列表。
+
+## 5. 关键约定与容易踩的坑
+
+- **缓存目录**：`cache/sources/<safeSegment(sourceId)>/calibre/`，`metadata.db` 快照与 `books/<bookId>/<name>.<ext>` 都在这；**每个来源必须隔离**，否则多库互相覆盖。
+- **刷新回滚**：`metadata.db` 下载到临时文件，SHA-256 相同直接复用；新句柄验证通过才切换并删除旧快照；任何失败删除临时文件、保留旧 `reader`。不要改成先关旧句柄。
+- **SQL 查询**：搜索/筛选/排序/分页必须下推到 SQLite；用 `?` 绑定，LIKE 做转义；多值字段用 `EXISTS` 子查询防行倍增；表结构用 `PRAGMA table_info` 探测，新库 `books.publisher` 与旧库 `publishers` 联表双路径都要保留；`limit` 上限 200。
+- **凭据**：配置 JSON 与 DataStore 绝不存密码。OneDrive token 走 `AndroidOneDriveTokenStore`；其余来源密码走 `AndroidLibrarySecretStore`；删除来源时清 secret。任何异常不得静默吞成“空书库”，认证失效要显式抛 `OneDriveAuthRequiredException` / `SourceAuthRequiredException`，由 ViewModel 给出重新授权/检查密码提示。
+- **HTTP**：生产统一 `OkHttpTransport`（禁自动重定向，支持 PROPFIND 等任意方法）。认证与重定向只在 `HttpAuthClient` 内手动处理；**跨源重定向剥离 Authorization**；OneDrive 预签名 `downloadUrl` 请求**不带 Authorization**。OneDrive 429 读 `Retry-After` 指数退避最多 3 次，并发用 `Semaphore(3)`。
+- **OneDrive 默认配置**：公共 client ID、个人账号、`app-folder` 模式、`/consumers/` 端点、`approot` 根、scope `User.Read Files.ReadWrite.AppFolder offline_access`。工作/学校/租户账号必须由 `-P` 覆盖 client ID，代码中 `OneDriveDefaults` 会显式拒绝。`full-access` 才用 `/me/drive/root` 与 `Files.ReadWrite.All`。
+- **OPDS 抓取**：根 feed 直接含书则跟随 `next` 翻页；导航 feed 优先找“全部图书”入口（Calibre 的 By Title/By Newest、Calibre-Web 的 Alphabetical/All books 等）；兜底最多合并 8 个导航 feed（每 feed 最多 3 页），可能不全集；上限 200 页 / 20000 条。刷新失败保留上次成功快照。
+- **Content Server 入口**：用户填首页地址，自动补 `/opds`；已含 `/opds`（如 `--url-prefix`）则原样使用。
+- **书架/阅读**：`CalibreBookLauncher` 缓存命中（存在且非空）直接导入；下载先写 `.part`，成功再改名；格式不支持、空文件、认证失败要抛明确异常。
+- **降级/构建边界**：`BuildConfig.CALIBRE_DISABLE_UPDATES=true` 短路更新检查；不引入 Firebase/GMS；改动上游文件必须同步登记 `PATCHES.md`。
+- **Compose 约定**：新页面用 Compose + UDF（`@Stable`/`immutable` UiState + Intent + Effect）；UI/ViewModel 不直连网络或 SQLite。`CalibreScreen` 的封面目前是占位图，未接缓存链。
+
+## 6. 构建与验证
+
+环境（本机事实，换机器以实际为准）：
+- JDK：`/opt/jdk21`（`JAVA_HOME`）；Gradle 使用的 `jvmToolchain(20)` 来自 `/root/.sdkman/candidates/java/20.fx-zulu`
+- Android SDK：`/root/android-sdk`（platform 36 / 37.0 / 37.2）
+- Gradle 缓存：`GRADLE_USER_HOME=/root/.gradle-calibre`；Gradle 9.8.2 位于 `/root/.sdkman/candidates/gradle/current/bin/gradle`
+- 构建参数必须带（否则 Kotlin daemon 易 OOM）：
+  `-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs="-Xmx4500m -Xms512m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC" --max-workers=1`
+
+**1）JVM 快速单测（优先，秒级，不依赖 Android）**
+
+```bash
+cd tools/jvm-verify
+gradle -g "${JVM_VERIFY_GRADLE_HOME:-$HOME/.gradle-jvm-verify}" test --no-daemon
+```
+
+首次运行会联网下载依赖（Kotlin 2.4.21、coroutines、serialization、OkHttp 5、sqlite-jdbc、JUnit 4）。若 `PATH` 无 `gradle`，用 `/root/.sdkman/candidates/gradle/current/bin/gradle`。仓库路径默认取 `tools/jvm-verify/../..`，也可 `-PcalibreRepo=/abs/path` 覆盖。
+
+**2）Android 编译 / 单测 / 打包**
+
+```bash
+cd /workspace/legado-with-MD3
+export JAVA_HOME=/opt/jdk21 ANDROID_HOME=/root/android-sdk ANDROID_SDK_ROOT=/root/android-sdk GRADLE_USER_HOME=/root/.gradle-calibre
+FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx4500m -Xms512m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC --max-workers=1'
+
+./gradlew :app:compileAppCoreDebugKotlin $FLAGS
+./gradlew :app:testAppCoreDebugUnitTest --tests "io.legado.app.data.*" $FLAGS
+./gradlew :app:assembleAppCoreDebug $FLAGS
+```
+
+当前验证基线（2026-12-26，`133b8f263`，均全绿）：
+- `tools/jvm-verify`：**52 用例**（元数据内核、仓库/回滚、OneDrive、WebDAV、来源管理、来源工厂、OPDS 解析与端到端）
+- `:app:testAppCoreDebugUnitTest --tests "io.legado.app.data.*"`：**714 用例**（含 Calibre 相关 52）
+- `:app:compileAppCoreDebugKotlin`、`:app:assembleAppCoreDebug` 通过
+- APK：`app/build/outputs/apk/appCore/debug/app-app-core-universal-debug.apk`（同时拷到 `/workspace/CalibreMD3-appCore-universal-debug.apk`，未入库）
+
+样例书库在 `app/src/test/resources/calibre/{sample-library,minimal-library}/`（8 本，含多作者/系列/标签/多格式/无封面/零字节/注入字符），JVM 测试直接以 sqlite-jdbc 只读打开。
+
+## 7. 已知限制与下一步
+
+**当前限制**
+- 未在真机验证：无 GMS 设备冷启动、OneDrive 真机授权与 ≥20MB EPUB 下载稳定性、5000 本列表性能压测（无设备环境）
+- 封面仍是占位图，未接按需缓存；来源配置不能编辑（只能删后重加）；WebDAV 只有 Basic
+- 下载无进度条、不可取消、无断点续传（Range 能力已在传输层/BlobStore 就绪，未接入 Launcher 与 UI）
+- OPDS 目录无“全部图书”入口时兜底结果可能不全集；未连真实 Content Server / Komga / Kavita 实测（均用仿真服务器验证）
+- 阅读进度/书架跨设备同步未接（Legado 自身同步链路未与此书库关联）
+- 仅 `appCore` 变体与 debug 构建验证过；自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
+
+**建议下一步（按优先级）**
+1. **M2 云盘**：Google Drive、Dropbox、Box。先读 `docs/dev/calibre-md3/全来源方案.md` 第 2–5 节；三家各做一个 OAuth 授权器 + `BlobStore`（列目录、`metadata.db` 下载、`downloadUrl`/Range、限流退避），密码/token 统一进 Keystore 加密存储，`CalibreSourceManager` 加 `addGoogleDrive/addDropbox/addBox`，点亮 UI。建议先把 `OneDriveBlobStore` 中可复用的重试/限流/目录分页抽象成通用 `HttpBlobStore` 骨架再扩展。
+2. **M3 自建协议**：FTP / SFTP / SMB。注意新增依赖体积与 Android 兼容性；同样先做 `BlobStore`。
+3. **M4**：Wi-Fi 接收（桌面 Calibre 推书）、标注笔记、分面补齐。
+4. 顺手项：封面按需缓存并替换占位；来源编辑；下载进度/取消/续传；WebDAV Digest。
+
+## 8. 协作与推送规则
+
+- 提交风格：Angular 约定式提交，简洁英文 subject + 中文要点；按功能分批提交，不混无关改动。
+- 提交身份不写入仓库配置，使用 `git -c user.name=... -c user.email=... commit`（沿用 `Qishan <150211097+qishangjh@users.noreply.github.com>`）。
+- `origin` 指向上游仓库，**不要修改**；`git fetch origin` / 合并上游时逐条核对 `PATCHES.md`。
+- 推送到私有仓库使用一次性 URL：`git push https://x-access-token:<PAT>@github.com/qishangjh/CalibreMD3.git HEAD:main`；PAT 不写进任何文件、remote 或 git 配置。若 PAT 失效或已轮换，向用户索取新的。
+- 不要提交：keystore、PAT、APK、`/root/.codebuddy` 下的临时验证目录、`/workspace/*.bundle`。
+- 交付 APK 时从 `app/build/outputs/apk/appCore/debug/` 拷贝到 `/workspace/CalibreMD3-appCore-universal-debug.apk` 供用户安装。
