@@ -53,6 +53,7 @@ import io.legado.app.model.Download
 import io.legado.app.model.ReadAloudSessionStore
 import io.legado.app.model.ReadBook
 import io.legado.app.feature.about.ThirdPartyLicensesScreen
+import io.legado.app.feature.calibre.CalibreRoute
 import io.legado.app.model.SourceCallBack
 import io.legado.app.service.AudioPlayService
 import io.legado.app.ui.about.AboutEffect
@@ -544,6 +545,9 @@ fun MainActivity.mainEntryProvider(
             onOpenSettings = {
                 onNavigateToRoute(MainRouteSettings)
             },
+            onNavigateToCalibre = {
+                onNavigateToRoute(MainRouteCalibre)
+            },
             onNavigateToChat = {
                 onNavigateToRoute(MainRouteAiChat())
             },
@@ -687,6 +691,13 @@ fun MainActivity.mainEntryProvider(
             },
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = LocalNavAnimatedContentScope.current,
+        )
+    }
+
+    entry<MainRouteCalibre> {
+        CalibreRoute(
+            onBack = onNavigateBack,
+            onOpenBook = { bookUrl -> onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl)) },
         )
     }
 
@@ -2301,6 +2312,7 @@ private fun MainEntryNavigation.SettingsDestinationContent(
             val context = LocalContext.current
             MyRouteScreen(
                 onOpenSettings = { onNavigateToRoute(MainRouteSettings) },
+                onNavigateToCalibre = { onNavigateToRoute(MainRouteCalibre) },
                 onNavigateToChat = { onNavigateToRoute(MainRouteAiChat()) },
                 onNavigate = { event ->
                     when (event) {

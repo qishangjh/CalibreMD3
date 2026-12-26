@@ -1,5 +1,6 @@
 package io.legado.app.help.update
 
+import io.legado.app.BuildConfig
 import io.legado.app.constant.AppConst
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.coroutine.Coroutine
@@ -167,6 +168,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
     }
 
     suspend fun getReleaseByTag(tag: String): AppUpdate.UpdateInfo? {
+        if (BuildConfig.CALIBRE_DISABLE_UPDATES) return null
         val manifestRelease = findManifestRelease(tag)
         val release = manifestRelease?.release
             ?: (if (endpoint.usesGitHubApi) getApiReleaseByTag(tag) else null)
@@ -234,11 +236,16 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
      * 可直接 await 的版本检查：启动自动检查这类需要"检查完再决定下一步"的调用方用它，
      * 避免 [Coroutine] 回调在协程过快完成时被跳过的老问题。
      */
-    suspend fun checkNow(): AppUpdate.UpdateInfo = try {
-        withTimeout(checkTimeoutMillis) { resolveLatest() }
-    } catch (_: TimeoutCancellationException) {
-        // 超时本身也是 CancellationException，直接外抛会连带取消调用方的启动协程。
-        throw NoStackTraceException("检查更新超时")
+    suspend fun checkNow(): AppUpdate.UpdateInfo {
+        if (BuildConfig.CALIBRE_DISABLE_UPDATES) {
+            throw NoStackTraceException("私有版本不支持应用内更新")
+        }
+        return try {
+            withTimeout(checkTimeoutMillis) { resolveLatest() }
+        } catch (_: TimeoutCancellationException) {
+            // 超时本身也是 CancellationException，直接外抛会连带取消调用方的启动协程。
+            throw NoStackTraceException("检查更新超时")
+        }
     }
 
     private suspend fun resolveLatest(): AppUpdate.UpdateInfo {
