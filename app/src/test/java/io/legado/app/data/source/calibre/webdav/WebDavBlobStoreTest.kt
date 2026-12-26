@@ -44,6 +44,7 @@ class WebDavBlobStoreTest {
             val db = entries.first { it.name == "metadata.db" }
             assertFalse(db.isDir)
             assertEquals(3L, db.size)
+            assertEquals("cTag 应优先取 getetag", "\"etag-3\"", db.cTag)
             assertTrue(entries.first { it.name == "books" }.isDir)
 
             val nested = store.list("books")
