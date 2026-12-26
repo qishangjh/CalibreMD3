@@ -239,6 +239,9 @@ android {
         // 跟随上游时留下的资源；release 本来就开了精确资源压缩，它们不会进 APK。
         // 关掉它让基线只剩真正值得盯的那部分，新增问题照样报红。
         disable += "UnusedResources"
+        // fork 的 values-en 只覆盖少量英文文案（app_name 等），其余默认中文文案回落即可，
+        // 不要求完整英文翻译；保留 values-en 覆盖，但不再逐条报 MissingTranslation。
+        disable += "MissingTranslation"
     }
 
     testOptions {

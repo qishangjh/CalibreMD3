@@ -69,10 +69,16 @@ class MainNavRouteRegistryTest {
         )
         val routes = mutableSetOf<String>()
         sourceRoot().walkTopDown().filter { it.extension == "kt" }.forEach { file ->
-            declaration.findAll(file.readText()).forEach { match ->
-                val name = match.groupValues[1]
-                // MainRouteConst 是常量容器，不是目的地。
-                if (name != "MainRouteConst") routes += name
+            val text = file.readText()
+            val matches = declaration.findAll(text).toList()
+            matches.forEachIndexed { index, match ->
+                val end = matches.getOrNull(index + 1)?.range?.first ?: text.length
+                val declarationText = text.substring(match.range.first, end)
+                // 只统计真正实现路由类型的声明（MainRoute 或直接 NavKey）；
+                // MainRouteConst 这类常量容器没有父类型，不算目的地。
+                if (Regex(""":\s*(?:MainRoute|NavKey)\b""").containsMatchIn(declarationText)) {
+                    routes += match.groupValues[1]
+                }
             }
         }
         return routes
