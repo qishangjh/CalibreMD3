@@ -1,0 +1,191 @@
+package io.legado.app.data.repository
+
+import io.legado.app.data.source.calibre.CalibreBookImporter
+import io.legado.app.data.source.calibre.CalibreBookLauncher
+import io.legado.app.data.source.calibre.FixtureBlobStore
+import io.legado.app.data.source.calibre.InMemoryLibrarySecretStore
+import io.legado.app.data.source.calibre.InMemoryLibrarySourceStore
+import io.legado.app.domain.gateway.CalibreLibraryGateway
+import io.legado.app.domain.model.CalibreBook
+import io.legado.app.domain.model.CalibreSyncResult
+import io.legado.app.domain.model.LibFacets
+import io.legado.app.domain.model.LibFilter
+import io.legado.app.domain.model.LibPage
+import io.legado.app.domain.model.LibrarySourceConfig
+import io.legado.app.domain.model.LibrarySourceType
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class CalibreSourceManagerTest {
+
+    @get:Rule val temp = TemporaryFolder()
+
+    private class FakeGateway : CalibreLibraryGateway {
+        override suspend fun books(filter: LibFilter): LibPage = LibPage(emptyList(), 0, LibFacets())
+        override suspend fun facets(): LibFacets = LibFacets()
+        override suspend fun refresh(): CalibreSyncResult = CalibreSyncResult(true, 0, "hash", false)
+        override suspend fun findBook(bookId: Long): CalibreBook? = null
+    }
+
+    private class FakeFactory(private val tempDir: File) : SourceRuntimeFactory {
+        val created = mutableListOf<String>()
+        val closed = mutableListOf<String>()
+
+        override suspend fun create(config: LibrarySourceConfig): LibrarySourceRuntime {
+            created += config.id
+            return LibrarySourceRuntime(
+                config = config,
+                gateway = FakeGateway(),
+                launcher = CalibreBookLauncher(
+                    FixtureBlobStore(tempDir),
+                    tempDir.absolutePath,
+                    CalibreBookImporter { it },
+                ),
+                onClose = { closed += config.id },
+            )
+        }
+    }
+
+    @Test
+    fun `first init seeds default onedrive and reuses runtime`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "id-1" })
+
+        manager.init()
+        assertEquals(
+            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
+            manager.sources.value.map { it.id },
+        )
+        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, manager.activeId.value)
+        assertEquals(
+            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
+            store.loadAll().map { it.id },
+        )
+        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, store.loadActiveId())
+
+        val first = manager.activeRuntime()
+        assertNotNull(first)
+        val second = manager.activeRuntime()
+        assertSame(first, second)
+        assertEquals(listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID), factory.created)
+    }
+
+    @Test
+    fun `existing configs and active selection are restored`() = runBlocking {
+        val saved = listOf(
+            CalibreSourceManager.DEFAULT_ONEDRIVE_SOURCE,
+            LibrarySourceConfig("webdav-x", "家里", LibrarySourceType.WEBDAV, baseUrl = "https://dav.example.com"),
+        )
+        val store = InMemoryLibrarySourceStore(saved, activeId = "webdav-x")
+        val manager = CalibreSourceManager(store, InMemoryLibrarySecretStore(), FakeFactory(temp.newFolder()))
+
+        manager.init()
+        assertEquals(listOf("onedrive-default", "webdav-x"), manager.sources.value.map { it.id })
+        assertEquals("webdav-x", manager.activeId.value)
+        assertEquals("webdav-x", manager.activeRuntime()?.config?.id)
+    }
+
+    @Test
+    fun `add webdav validates input, stores secret and switches runtime`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "fixed" })
+
+        try {
+            manager.addWebDav("x", "ftp://bad", "", "", "")
+            fail("非 http(s) 地址应被拒绝")
+        } catch (expected: IllegalArgumentException) {
+            // expected
+        }
+
+        val config = manager.addWebDav(
+            name = " 我的库 ",
+            baseUrl = " https://dav.example.com/dav/ ",
+            rootPath = "/Calibre/",
+            username = " alice ",
+            password = "secret",
+        )
+        assertEquals("webdav-fixed", config.id)
+        assertEquals("我的库", config.displayName)
+        assertEquals("https://dav.example.com/dav", config.baseUrl)
+        assertEquals("Calibre", config.rootPath)
+        assertEquals("alice", config.username)
+        assertEquals("secret", secrets.get(config.id))
+        assertTrue(store.loadAll().any { it.id == config.id })
+
+        val defaultRuntime = manager.activeRuntime()
+        assertNotNull(defaultRuntime)
+        assertTrue(manager.select(config.id))
+        val webDavRuntime = manager.activeRuntime()
+        assertNotNull(webDavRuntime)
+        assertEquals(config.id, webDavRuntime!!.config.id)
+        assertTrue(factory.closed.contains(CalibreSourceManager.DEFAULT_ONEDRIVE_ID))
+        assertEquals(config.id, store.loadActiveId())
+    }
+
+    @Test
+    fun `default display names and root paths are normalized`() = runBlocking {
+        val secrets = InMemoryLibrarySecretStore()
+        val manager = CalibreSourceManager(
+            InMemoryLibrarySourceStore(),
+            secrets,
+            FakeFactory(temp.newFolder()),
+            newId = { "fixed" },
+        )
+        val webDav = manager.addWebDav("  ", "http://192.168.1.10:8080/dav", "", "", "")
+        assertEquals("WebDAV", webDav.displayName)
+        assertNull(secrets.get(webDav.id))
+
+        val oneDrive = manager.addOneDrive("  ", "/Books/", "  ")
+        assertEquals("OneDrive", oneDrive.displayName)
+        assertEquals("Books", oneDrive.rootPath)
+        assertNull(oneDrive.sharedFolderId)
+
+        val shared = manager.addOneDrive("共享库", "", " u!abc ")
+        assertEquals("u!abc", shared.sharedFolderId)
+        assertEquals("", shared.rootPath)
+    }
+
+    @Test
+    fun `remove active source clears secret and falls back to default`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "fixed" })
+
+        val config = manager.addWebDav("lib", "https://dav.example.com", "", "", "pw")
+        manager.select(config.id)
+        assertNotNull(manager.activeRuntime())
+
+        assertTrue(manager.remove(config.id))
+        assertEquals(
+            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
+            manager.sources.value.map { it.id },
+        )
+        assertEquals(CalibreSourceManager.DEFAULT_ONEDRIVE_ID, manager.activeId.value)
+        assertNull(secrets.get(config.id))
+        assertTrue(factory.closed.contains(config.id))
+        assertFalse(store.loadAll().any { it.id == config.id })
+
+        // 删除最后一个默认来源时仍保留一个默认来源，不出现空书库配置
+        assertTrue(manager.remove(CalibreSourceManager.DEFAULT_ONEDRIVE_ID))
+        assertEquals(
+            listOf(CalibreSourceManager.DEFAULT_ONEDRIVE_ID),
+            manager.sources.value.map { it.id },
+        )
+        assertFalse(manager.remove("not-exists"))
+    }
+}

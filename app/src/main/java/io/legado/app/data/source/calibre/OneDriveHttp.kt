@@ -5,9 +5,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
 
 internal val oneDriveJson = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -76,72 +73,10 @@ class InMemoryOneDriveTokenStore : OneDriveTokenStore {
     override suspend fun clear() { token = null }
 }
 
-data class OneDriveHttpResponse(
-    val status: Int,
-    val headers: Map<String, List<String>>,
-    val body: BlobSource,
-) {
-    fun header(name: String): String? =
-        headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
-
-    fun readText(): String = body.use { source ->
-        val buffer = ByteArray(8 * 1024)
-        val out = StringBuilder()
-        while (true) {
-            val read = source.read(buffer, 0, buffer.size)
-            if (read < 0) break
-            out.append(String(buffer, 0, read, Charsets.UTF_8))
-        }
-        out.toString()
-    }
-}
-
-/** 不自动跟随重定向，避免 Bearer Authorization 泄漏到预签名下载域名。 */
-interface OneDriveHttpTransport {
-    suspend fun request(
-        method: String,
-        url: String,
-        headers: Map<String, String> = emptyMap(),
-        body: ByteArray? = null,
-    ): OneDriveHttpResponse
-}
-
-class JdkOneDriveHttpTransport : OneDriveHttpTransport {
-    override suspend fun request(
-        method: String,
-        url: String,
-        headers: Map<String, String>,
-        body: ByteArray?,
-    ): OneDriveHttpResponse {
-        val conn = URI.create(url).toURL().openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = 30_000
-        conn.readTimeout = 60_000
-        conn.requestMethod = method
-        headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-        if (body != null) {
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Length", body.size.toString())
-            conn.outputStream.use { it.write(body) }
-        }
-        val status = conn.responseCode
-        val stream: InputStream = if (status in 200..299) conn.inputStream else conn.errorStream ?: ByteArray(0).inputStream()
-        val src = object : BlobSource {
-            private var closed = false
-            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                if (closed) return -1
-                return stream.read(buffer, offset, length)
-            }
-            override fun close() {
-                if (closed) return
-                closed = true
-                stream.close()
-                conn.disconnect()
-            }
-        }
-        return OneDriveHttpResponse(status, conn.headerFields.orEmpty(), src)
-    }
-}
+/** 兼容别名：OneDrive 与通用传输层共用同一契约。 */
+typealias OneDriveHttpResponse = HttpTransportResponse
+typealias OneDriveHttpTransport = HttpTransport
+typealias JdkOneDriveHttpTransport = JdkHttpTransport
 
 internal fun BlobSource.use(block: (BlobSource) -> String): String =
     try { block(this) } finally { close() }

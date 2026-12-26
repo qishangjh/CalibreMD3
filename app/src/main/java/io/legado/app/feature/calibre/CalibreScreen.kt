@@ -1,5 +1,8 @@
 package io.legado.app.feature.calibre
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -24,25 +31,49 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.ui.widget.components.AppScaffold
+import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
 import io.legado.app.ui.widget.components.topbar.TopBarNavigationButton
 import org.koin.androidx.compose.koinViewModel
+
+private enum class SourceSheetPage { LIST, CHOOSE, WEBDAV, ONEDRIVE }
+
+private data class SourceTypeChoice(
+    val title: String,
+    val subtitle: String,
+    val page: SourceSheetPage?,
+)
+
+private val sourceTypeChoices = listOf(
+    SourceTypeChoice("OneDrive", "Microsoft 账号 · 设备码授权", SourceSheetPage.ONEDRIVE),
+    SourceTypeChoice("WebDAV / Nextcloud", "Basic 认证 · 支持坚果云等", SourceSheetPage.WEBDAV),
+    SourceTypeChoice("Calibre Content Server", "局域网直连桌面 Calibre", null),
+    SourceTypeChoice("OPDS", "Calibre-Web / Kavita / Komga", null),
+    SourceTypeChoice("Google Drive / Dropbox / Box", "云盘 OAuth 授权", null),
+    SourceTypeChoice("FTP / SFTP / SMB", "自建服务器", null),
+    SourceTypeChoice("Wi-Fi 接收", "桌面 Calibre 无线推书", null),
+)
 
 @Composable
 fun CalibreRoute(
@@ -51,22 +82,42 @@ fun CalibreRoute(
     viewModel: CalibreViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var selectedAuthor by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSourceSheet by rememberSaveable { mutableStateOf(false) }
+    var sheetPage by remember { mutableStateOf(SourceSheetPage.LIST) }
+    var removeTarget by remember { mutableStateOf<LibrarySourceUi?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
-            if (effect is CalibreEffect.OpenReader) onOpenBook(effect.bookUrl)
+            when (effect) {
+                is CalibreEffect.OpenReader -> onOpenBook(effect.bookUrl)
+                is CalibreEffect.SourceAdded -> {
+                    showSourceSheet = false
+                    sheetPage = SourceSheetPage.LIST
+                }
+                is CalibreEffect.Message -> Unit
+            }
         }
     }
 
     AppScaffold(
         topBar = {
             GlassSmallTopAppBar(
-                title = "Calibre 书库",
+                title = state.activeSourceName?.let { "Calibre 书库 · $it" } ?: "Calibre 书库",
                 navigationIcon = { TopBarNavigationButton(onClick = onBack) },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            sheetPage = SourceSheetPage.LIST
+                            showSourceSheet = true
+                        },
+                        modifier = Modifier.semantics { contentDescription = "切换书库" },
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = null)
+                    }
                     IconButton(
                         onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
                         modifier = Modifier.semantics { contentDescription = "同步书库" },
@@ -166,12 +217,372 @@ fun CalibreRoute(
                             Text("暂无书籍")
                             Spacer(Modifier.height(8.dp))
                             TextButton(onClick = { viewModel.onIntent(CalibreIntent.Refresh) }) { Text("同步书库") }
+                            TextButton(
+                                onClick = {
+                                    sheetPage = SourceSheetPage.LIST
+                                    showSourceSheet = true
+                                },
+                            ) { Text("切换或添加书库") }
                         }
                     }
                 }
             }
         }
     }
+
+    AppModalBottomSheet(
+        show = showSourceSheet,
+        onDismissRequest = {
+            showSourceSheet = false
+            sheetPage = SourceSheetPage.LIST
+        },
+        title = when (sheetPage) {
+            SourceSheetPage.LIST -> "我的书库"
+            SourceSheetPage.CHOOSE -> "添加书库"
+            SourceSheetPage.WEBDAV -> "WebDAV / Nextcloud"
+            SourceSheetPage.ONEDRIVE -> "OneDrive"
+        },
+    ) {
+        when (sheetPage) {
+            SourceSheetPage.LIST -> SourceListPage(
+                state = state,
+                onSelect = { id ->
+                    showSourceSheet = false
+                    sheetPage = SourceSheetPage.LIST
+                    viewModel.onIntent(CalibreIntent.SelectSource(id))
+                },
+                onAdd = { sheetPage = SourceSheetPage.CHOOSE },
+                onAuthorize = { viewModel.onIntent(CalibreIntent.StartOneDriveAuth) },
+                onRemove = { removeTarget = it },
+            )
+            SourceSheetPage.CHOOSE -> SourceTypePage(
+                onBack = { sheetPage = SourceSheetPage.LIST },
+                onPick = { page ->
+                    viewModel.onIntent(CalibreIntent.DismissMessage)
+                    sheetPage = page
+                },
+            )
+            SourceSheetPage.WEBDAV -> WebDavFormPage(
+                errorMessage = state.errorMessage,
+                onBack = { sheetPage = SourceSheetPage.CHOOSE },
+                onSubmit = { name, url, root, user, pass ->
+                    viewModel.onIntent(CalibreIntent.AddWebDavSource(name, url, root, user, pass))
+                },
+            )
+            SourceSheetPage.ONEDRIVE -> OneDriveFormPage(
+                errorMessage = state.errorMessage,
+                onBack = { sheetPage = SourceSheetPage.CHOOSE },
+                onSubmit = { name, root, shared ->
+                    viewModel.onIntent(CalibreIntent.AddOneDriveSource(name, root, shared))
+                },
+            )
+        }
+    }
+
+    state.auth?.let { auth ->
+        AlertDialog(
+            onDismissRequest = { viewModel.onIntent(CalibreIntent.CancelOneDriveAuth) },
+            title = { Text("OneDrive 授权") },
+            text = {
+                Column {
+                    if (auth.requesting || auth.userCode.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("正在获取设备码…")
+                        }
+                    } else {
+                        Text("1. 在浏览器打开以下地址：")
+                        Text(auth.verificationUri.orEmpty(), color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(8.dp))
+                        Text("2. 输入设备码：")
+                        Text(
+                            auth.userCode.orEmpty(),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "授权完成后会自动关闭并同步书库。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { openVerificationPage(context, auth.verificationUri) }) {
+                            Text("打开浏览器")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.onIntent(CalibreIntent.CancelOneDriveAuth) }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    removeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("删除书库") },
+            text = { Text("将从列表移除「${target.displayName}」，不会删除远端文件。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.onIntent(CalibreIntent.RemoveSource(target.id))
+                    removeTarget = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SourceListPage(
+    state: CalibreUiState,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit,
+    onAuthorize: () -> Unit,
+    onRemove: (LibrarySourceUi) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("OneDrive 授权", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (state.oneDriveAuthorized) "已授权" else "未授权，添加或同步 OneDrive 书库前需先授权",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onAuthorize) {
+                Text(if (state.oneDriveAuthorized) "重新授权" else "去授权")
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        state.sources.forEach { source ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(source.id) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = source.isActive, onClick = null)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(source.displayName, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        source.typeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = { onRemove(source) },
+                    modifier = Modifier.semantics { contentDescription = "删除书库 ${source.displayName}" },
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null)
+                }
+            }
+        }
+        if (state.sources.isEmpty()) {
+            Text(
+                "还没有书库，点击下方按钮添加。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+            Text("添加书库")
+        }
+    }
+}
+
+@Composable
+private fun SourceTypePage(
+    onBack: () -> Unit,
+    onPick: (SourceSheetPage) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        sourceTypeChoices.forEach { choice ->
+            val page = choice.page
+            val enabled = page != null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (enabled) Modifier.clickable { onPick(page) } else Modifier)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        choice.title,
+                        color = if (enabled) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                    Text(
+                        choice.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!enabled) {
+                    Text(
+                        "即将支持",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        TextButton(onClick = onBack) { Text("返回书库列表") }
+    }
+}
+
+@Composable
+private fun WebDavFormPage(
+    errorMessage: String?,
+    onBack: () -> Unit,
+    onSubmit: (String, String, String, String, String) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("WebDAV 书库") }
+    var baseUrl by rememberSaveable { mutableStateOf("") }
+    var rootPath by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text("服务器地址") },
+            placeholder = { Text("https://dav.example.com/dav") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = rootPath,
+            onValueChange = { rootPath = it },
+            label = { Text("库目录（metadata.db 所在目录，留空为根）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text("用户名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("密码 / 应用专用密码") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onBack) { Text("取消") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { onSubmit(name, baseUrl, rootPath, username, password) }) {
+                Text("保存并同步")
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneDriveFormPage(
+    errorMessage: String?,
+    onBack: () -> Unit,
+    onSubmit: (String, String, String) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("OneDrive 书库") }
+    var rootPath by rememberSaveable { mutableStateOf("") }
+    var sharedFolderId by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("名称") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = rootPath,
+            onValueChange = { rootPath = it },
+            label = { Text("库内目录（选填，留空为应用根目录）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = sharedFolderId,
+            onValueChange = { sharedFolderId = it },
+            label = { Text("共享库 ID（选填，形如 u!...）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onBack) { Text("取消") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { onSubmit(name, rootPath, sharedFolderId) }) {
+                Text("保存并同步")
+            }
+        }
+    }
+}
+
+private fun openVerificationPage(context: Context, url: String?) {
+    if (url.isNullOrBlank() || !url.startsWith("https://")) return
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
 @Composable

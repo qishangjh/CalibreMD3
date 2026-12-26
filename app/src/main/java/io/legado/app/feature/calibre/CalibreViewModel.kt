@@ -2,16 +2,21 @@ package io.legado.app.feature.calibre
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.legado.app.data.source.calibre.CalibreBookLauncher
+import io.legado.app.data.repository.CalibreSourceManager
+import io.legado.app.data.source.calibre.LibrarySourceException
 import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
-import io.legado.app.domain.gateway.CalibreLibraryGateway
+import io.legado.app.data.source.calibre.OneDriveAuthorizer
+import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.LibFacets
 import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibSort
+import io.legado.app.domain.model.LibrarySourceType
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,10 +29,10 @@ import kotlinx.coroutines.withContext
 
 private const val PAGE_SIZE = 50
 
-/** 书库页状态宿主：只经 CalibreLibraryGateway 访问元数据，不直连 DAO/网络。 */
+/** 书库页状态宿主：经来源管理器与 Gateway 访问书库，不直连 DAO/网络。 */
 class CalibreViewModel(
-    private val gateway: CalibreLibraryGateway,
-    private val launcher: CalibreBookLauncher,
+    private val sources: CalibreSourceManager,
+    private val authorizer: OneDriveAuthorizer,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CalibreUiState())
@@ -37,9 +42,21 @@ class CalibreViewModel(
     val effects: SharedFlow<CalibreEffect> = _effects.asSharedFlow()
 
     private var filter = LibFilter(limit = PAGE_SIZE)
+    private var loadJob: Job? = null
+    private var loadGeneration = 0
+    private var sourceMutationJob: Job? = null
+    private var authJob: Job? = null
 
     init {
-        onIntent(CalibreIntent.Refresh)
+        viewModelScope.launch {
+            val initError = runCatching { withContext(Dispatchers.IO) { sources.init() } }.exceptionOrNull()
+            if (initError != null) {
+                _uiState.update { it.copy(errorMessage = "读取书库配置失败：${initError.localizedMessage ?: "未知错误"}") }
+                return@launch
+            }
+            syncSourceState()
+            refresh()
+        }
     }
 
     fun onIntent(intent: CalibreIntent) {
@@ -65,23 +82,172 @@ class CalibreViewModel(
             CalibreIntent.LoadMore -> loadMore()
             CalibreIntent.DismissMessage -> _uiState.update { it.copy(syncMessage = null, errorMessage = null) }
             is CalibreIntent.OpenBook -> launchBook(intent.bookId)
+            is CalibreIntent.SelectSource -> selectSource(intent.id)
+            is CalibreIntent.AddWebDavSource -> addWebDav(intent)
+            is CalibreIntent.AddOneDriveSource -> addOneDrive(intent)
+            is CalibreIntent.RemoveSource -> removeSource(intent.id)
+            CalibreIntent.StartOneDriveAuth -> beginOneDriveAuth()
+            CalibreIntent.CancelOneDriveAuth -> cancelOneDriveAuth()
         }
+    }
+
+    private fun selectSource(id: String) {
+        val gen = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            withContext(Dispatchers.IO) { sources.select(id) }
+            filter = LibFilter(limit = PAGE_SIZE)
+            updateIfCurrent(gen) {
+                it.copy(
+                    books = persistentListOf(),
+                    total = 0,
+                    facets = CalibreFacetsUi(),
+                    query = "",
+                    syncMessage = null,
+                    errorMessage = null,
+                )
+            }
+            syncSourceState()
+            doRefresh(gen)
+        }
+    }
+
+    private fun addWebDav(intent: CalibreIntent.AddWebDavSource) {
+        if (sourceMutationJob?.isActive == true) return
+        sourceMutationJob = viewModelScope.launch {
+            try {
+                val config = withContext(Dispatchers.IO) {
+                    sources.addWebDav(
+                        name = intent.name,
+                        baseUrl = intent.baseUrl,
+                        rootPath = intent.rootPath,
+                        username = intent.username,
+                        password = intent.password,
+                    )
+                }
+                _effects.tryEmit(CalibreEffect.SourceAdded(config.displayName))
+                selectSource(config.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                _uiState.update { it.copy(errorMessage = e.message ?: "请检查填写内容") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "保存书库失败：${e.localizedMessage ?: "未知错误"}") }
+            }
+        }
+    }
+
+    private fun addOneDrive(intent: CalibreIntent.AddOneDriveSource) {
+        if (sourceMutationJob?.isActive == true) return
+        sourceMutationJob = viewModelScope.launch {
+            try {
+                val config = withContext(Dispatchers.IO) {
+                    sources.addOneDrive(
+                        name = intent.name,
+                        rootPath = intent.rootPath,
+                        sharedFolderId = intent.sharedFolderId,
+                    )
+                }
+                _effects.tryEmit(CalibreEffect.SourceAdded(config.displayName))
+                selectSource(config.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                _uiState.update { it.copy(errorMessage = e.message ?: "请检查填写内容") }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "保存书库失败：${e.localizedMessage ?: "未知错误"}") }
+            }
+        }
+    }
+
+    private fun removeSource(id: String) {
+        viewModelScope.launch {
+            val wasActive = sources.activeId.value == id
+            val removed = withContext(Dispatchers.IO) { sources.remove(id) }
+            if (!removed) return@launch
+            syncSourceState()
+            if (wasActive) {
+                val gen = ++loadGeneration
+                loadJob?.cancel()
+                filter = LibFilter(limit = PAGE_SIZE)
+                updateIfCurrent(gen) {
+                    it.copy(
+                        books = persistentListOf(),
+                        total = 0,
+                        facets = CalibreFacetsUi(),
+                        query = "",
+                        syncMessage = null,
+                        errorMessage = null,
+                    )
+                }
+                doRefresh(gen)
+            }
+        }
+    }
+
+    private fun beginOneDriveAuth() {
+        if (authJob?.isActive == true) return
+        authJob = viewModelScope.launch {
+            _uiState.update { it.copy(auth = OneDriveAuthUi(requesting = true)) }
+            try {
+                val session = withContext(Dispatchers.IO) { authorizer.requestDeviceCode() }
+                _uiState.update {
+                    it.copy(
+                        auth = OneDriveAuthUi(
+                            requesting = false,
+                            userCode = session.userCode,
+                            verificationUri = session.verificationUri,
+                        ),
+                    )
+                }
+                withContext(Dispatchers.IO) { authorizer.awaitToken(session) }
+                _uiState.update { it.copy(auth = null, errorMessage = null) }
+                syncSourceState()
+                refresh()
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(auth = null) }
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        auth = null,
+                        errorMessage = "OneDrive 授权失败：${e.localizedMessage ?: "请重试"}",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cancelOneDriveAuth() {
+        authJob?.cancel()
+        authJob = null
+        _uiState.update { it.copy(auth = null) }
     }
 
     private fun launchBook(bookId: Long) {
         viewModelScope.launch {
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
-                val book = withContext(Dispatchers.IO) { gateway.findBook(bookId) }
-                    ?: throw IllegalStateException("书籍不存在，请刷新书库")
-                val bookUrl = withContext(Dispatchers.IO) { launcher.prepare(book) }
+                val bookUrl = withContext(Dispatchers.IO) {
+                    val runtime = sources.activeRuntime()
+                        ?: throw IllegalStateException("尚未选择书库")
+                    val book = runtime.gateway.findBook(bookId)
+                        ?: throw IllegalStateException("书籍不存在，请刷新书库")
+                    runtime.launcher.prepare(book)
+                }
                 _uiState.update { it.copy(loadingBookId = null) }
                 _effects.tryEmit(CalibreEffect.OpenReader(bookUrl))
-            } catch (e: OneDriveAuthRequiredException) {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
-                _effects.tryEmit(CalibreEffect.RequestAuthorization)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OneDriveAuthRequiredException) {
+                _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
+                beginOneDriveAuth()
+            } catch (e: SourceAuthRequiredException) {
+                _uiState.update { it.copy(loadingBookId = null, errorMessage = "认证失败，请检查来源的账号和密码") }
+            } catch (e: LibrarySourceException) {
+                _uiState.update {
+                    it.copy(loadingBookId = null, errorMessage = "无法打开书籍：${e.localizedMessage ?: "下载失败"}")
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(loadingBookId = null, errorMessage = "无法打开书籍：${e.localizedMessage ?: "下载或导入失败"}")
@@ -91,35 +257,69 @@ class CalibreViewModel(
     }
 
     private fun refresh() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(refreshing = true, errorMessage = null) }
-            try {
-                val result = withContext(Dispatchers.IO) { gateway.refresh() }
-                val message = when {
-                    result.error != null -> "使用上次同步的书库：${result.error}"
-                    result.usedCachedSnapshot -> "书库已是最新"
-                    else -> "已同步 ${result.bookCount} 本书"
-                }
-                _uiState.update { it.copy(syncMessage = message) }
-                loadFirstPage()
-            } catch (e: OneDriveAuthRequiredException) {
-                _effects.tryEmit(CalibreEffect.RequestAuthorization)
-                _uiState.update { it.copy(refreshing = false, errorMessage = "OneDrive 授权失效，请重新授权") }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(refreshing = false, errorMessage = e.localizedMessage ?: "同步失败") }
+        val gen = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { doRefresh(gen) }
+    }
+
+    private suspend fun doRefresh(gen: Int) {
+        updateIfCurrent(gen) { it.copy(refreshing = true, loading = true, errorMessage = null) }
+        try {
+            val runtime = withContext(Dispatchers.IO) { sources.activeRuntime() }
+            if (runtime == null) {
+                updateIfCurrent(gen) { it.copy(refreshing = false, loading = false) }
+                return
+            }
+            val result = withContext(Dispatchers.IO) { runtime.gateway.refresh() }
+            val message = when {
+                result.error != null -> "使用上次同步的书库：${result.error}"
+                result.usedCachedSnapshot -> "书库已是最新"
+                else -> "已同步 ${result.bookCount} 本书"
+            }
+            updateIfCurrent(gen) { it.copy(syncMessage = message) }
+            val page = withContext(Dispatchers.IO) { runtime.gateway.books(filter.copy(offset = 0)) }
+            updateIfCurrent(gen) {
+                it.copy(
+                    books = page.books.map(::toUiItem).toImmutableList(),
+                    total = page.total,
+                    facets = page.facets.toUi(),
+                    loading = false,
+                    refreshing = false,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OneDriveAuthRequiredException) {
+            updateIfCurrent(gen) {
+                it.copy(refreshing = false, loading = false, errorMessage = "OneDrive 尚未授权或授权已失效")
+            }
+            if (gen == loadGeneration) beginOneDriveAuth()
+        } catch (e: SourceAuthRequiredException) {
+            updateIfCurrent(gen) {
+                it.copy(refreshing = false, loading = false, errorMessage = "认证失败，请检查来源的账号和密码")
+            }
+        } catch (e: Exception) {
+            updateIfCurrent(gen) {
+                it.copy(refreshing = false, loading = false, errorMessage = e.localizedMessage ?: "同步失败")
             }
         }
     }
 
     private fun loadFirstPage() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(loading = true, errorMessage = null) }
-            runCatching {
-                withContext(Dispatchers.IO) { gateway.books(filter.copy(offset = 0)) }
-            }.onSuccess { page ->
-                _uiState.update {
+        val gen = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            updateIfCurrent(gen) { it.copy(loading = true, errorMessage = null) }
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    val runtime = sources.activeRuntime() ?: return@withContext null
+                    runtime.gateway.books(filter.copy(offset = 0))
+                }
+                if (page == null) {
+                    updateIfCurrent(gen) { it.copy(loading = false) }
+                    return@launch
+                }
+                updateIfCurrent(gen) {
                     it.copy(
                         books = page.books.map(::toUiItem).toImmutableList(),
                         total = page.total,
@@ -128,10 +328,19 @@ class CalibreViewModel(
                         refreshing = false,
                     )
                 }
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                _uiState.update { it.copy(loading = false, refreshing = false, errorMessage = e.localizedMessage) }
-                if (e is OneDriveAuthRequiredException) _effects.tryEmit(CalibreEffect.RequestAuthorization)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OneDriveAuthRequiredException) {
+                updateIfCurrent(gen) { it.copy(loading = false, refreshing = false) }
+                if (gen == loadGeneration) beginOneDriveAuth()
+            } catch (e: SourceAuthRequiredException) {
+                updateIfCurrent(gen) {
+                    it.copy(loading = false, refreshing = false, errorMessage = "认证失败，请检查来源的账号和密码")
+                }
+            } catch (e: Exception) {
+                updateIfCurrent(gen) {
+                    it.copy(loading = false, refreshing = false, errorMessage = e.localizedMessage)
+                }
             }
         }
     }
@@ -139,24 +348,71 @@ class CalibreViewModel(
     private fun loadMore() {
         val state = _uiState.value
         if (state.loadingMore || state.books.size >= state.total) return
+        val gen = loadGeneration
+        val offset = state.books.size
         viewModelScope.launch {
             _uiState.update { it.copy(loadingMore = true) }
-            runCatching {
-                withContext(Dispatchers.IO) { gateway.books(filter.copy(offset = state.books.size)) }
-            }.onSuccess { page ->
-                _uiState.update {
-                    it.copy(
-                        books = (it.books + page.books.map(::toUiItem)).toImmutableList(),
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    val runtime = sources.activeRuntime() ?: return@withContext null
+                    runtime.gateway.books(filter.copy(offset = offset))
+                }
+                if (page == null) {
+                    updateIfCurrent(gen) { it.copy(loadingMore = false) }
+                    return@launch
+                }
+                updateIfCurrent(gen) { current ->
+                    current.copy(
+                        books = (current.books + page.books.map(::toUiItem)).toImmutableList(),
                         total = page.total,
                         loadingMore = false,
                     )
                 }
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                _uiState.update { it.copy(loadingMore = false, errorMessage = e.localizedMessage) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OneDriveAuthRequiredException) {
+                updateIfCurrent(gen) { it.copy(loadingMore = false) }
+                if (gen == loadGeneration) beginOneDriveAuth()
+            } catch (e: SourceAuthRequiredException) {
+                updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = "认证失败，请检查来源的账号和密码") }
+            } catch (e: Exception) {
+                updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = e.localizedMessage) }
             }
         }
     }
+
+    private suspend fun syncSourceState() {
+        val list = sources.sources.value
+        val activeId = sources.activeId.value
+        val authorized = runCatching {
+            withContext(Dispatchers.IO) { authorizer.isAuthorized() }
+        }.getOrDefault(false)
+        _uiState.update { state ->
+            state.copy(
+                sources = list.map { config ->
+                    LibrarySourceUi(
+                        id = config.id,
+                        displayName = config.displayName,
+                        typeLabel = config.type.displayLabel(),
+                        isActive = config.id == activeId,
+                    )
+                }.toImmutableList(),
+                activeSourceName = list.firstOrNull { it.id == activeId }?.displayName,
+                oneDriveAuthorized = authorized,
+            )
+        }
+    }
+
+    private fun updateIfCurrent(gen: Int, transform: (CalibreUiState) -> CalibreUiState) {
+        if (gen == loadGeneration) _uiState.update(transform)
+    }
+}
+
+private fun LibrarySourceType.displayLabel(): String = when (this) {
+    LibrarySourceType.ONEDRIVE -> "OneDrive"
+    LibrarySourceType.WEBDAV -> "WebDAV / Nextcloud"
+    LibrarySourceType.CONTENT_SERVER -> "Calibre Content Server"
+    LibrarySourceType.OPDS -> "OPDS"
 }
 
 private fun toUiItem(book: CalibreBook): CalibreBookUiItem = CalibreBookUiItem(

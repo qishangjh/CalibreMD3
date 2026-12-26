@@ -1,0 +1,172 @@
+package io.legado.app.data.repository
+
+import io.legado.app.data.source.calibre.LibrarySecretStore
+import io.legado.app.data.source.calibre.LibrarySourceStore
+import io.legado.app.domain.model.LibrarySourceConfig
+import io.legado.app.domain.model.LibrarySourceType
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+
+/**
+ * 多书库管理器：持有来源配置列表、当前选中项与唯一的活动运行时。
+ * 首次启动若没有任何配置，自动补一个默认 OneDrive 书库，保持 M0 行为不回归。
+ */
+class CalibreSourceManager(
+    private val store: LibrarySourceStore,
+    private val secrets: LibrarySecretStore,
+    private val factory: SourceRuntimeFactory,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) {
+    private val mutex = Mutex()
+
+    private val _sources = MutableStateFlow<List<LibrarySourceConfig>>(emptyList())
+    val sources: StateFlow<List<LibrarySourceConfig>> = _sources.asStateFlow()
+
+    private val _activeId = MutableStateFlow<String?>(null)
+    val activeId: StateFlow<String?> = _activeId.asStateFlow()
+
+    private var initialized = false
+    private var runtime: LibrarySourceRuntime? = null
+    private var runtimeSourceId: String? = null
+
+    suspend fun init() {
+        mutex.withLock { initLocked() }
+    }
+
+    /** 取得当前书库运行时；来源切换后首次调用时重建。 */
+    suspend fun activeRuntime(): LibrarySourceRuntime? = mutex.withLock {
+        initLocked()
+        val id = _activeId.value ?: return@withLock null
+        val config = _sources.value.firstOrNull { it.id == id } ?: return@withLock null
+        if (runtime != null && runtimeSourceId == id) return@withLock runtime
+        runtime?.close()
+        runtime = null
+        runtimeSourceId = null
+        val created = factory.create(config)
+        runtime = created
+        runtimeSourceId = id
+        created
+    }
+
+    suspend fun select(id: String): Boolean = mutex.withLock {
+        initLocked()
+        if (_sources.value.none { it.id == id }) return@withLock false
+        if (_activeId.value != id) {
+            _activeId.value = id
+            store.saveActiveId(id)
+            invalidateRuntimeLocked()
+        }
+        true
+    }
+
+    suspend fun addWebDav(
+        name: String,
+        baseUrl: String,
+        rootPath: String,
+        username: String,
+        password: String,
+    ): LibrarySourceConfig = mutex.withLock {
+        initLocked()
+        val url = baseUrl.trim().trimEnd('/')
+        require(url.startsWith("http://") || url.startsWith("https://")) {
+            "服务器地址需以 http:// 或 https:// 开头"
+        }
+        require(runCatching { java.net.URI.create(url) }.isSuccess) { "服务器地址格式无效" }
+        val config = LibrarySourceConfig(
+            id = "webdav-${newId()}",
+            displayName = name.trim().ifEmpty { "WebDAV" },
+            type = LibrarySourceType.WEBDAV,
+            rootPath = normalizeRoot(rootPath),
+            baseUrl = url,
+            username = username.trim(),
+        )
+        if (password.isNotEmpty()) secrets.put(config.id, password)
+        try {
+            persistNewLocked(config)
+        } catch (t: Throwable) {
+            secrets.remove(config.id)
+            throw t
+        }
+        config
+    }
+
+    suspend fun addOneDrive(
+        name: String,
+        rootPath: String,
+        sharedFolderId: String?,
+    ): LibrarySourceConfig = mutex.withLock {
+        initLocked()
+        val config = LibrarySourceConfig(
+            id = "onedrive-${newId()}",
+            displayName = name.trim().ifEmpty { "OneDrive" },
+            type = LibrarySourceType.ONEDRIVE,
+            rootPath = normalizeRoot(rootPath),
+            sharedFolderId = sharedFolderId?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        persistNewLocked(config)
+        config
+    }
+
+    /** 删除来源只影响本地配置；删空时回退到默认 OneDrive 书库。 */
+    suspend fun remove(id: String): Boolean = mutex.withLock {
+        initLocked()
+        val current = _sources.value
+        if (current.none { it.id == id }) return@withLock false
+        val next = current.filterNot { it.id == id }.ifEmpty { listOf(DEFAULT_ONEDRIVE_SOURCE) }
+        store.saveAll(next)
+        _sources.value = next
+        runCatching { secrets.remove(id) }
+        if (_activeId.value == id) {
+            val nextActive = next.first().id
+            _activeId.value = nextActive
+            store.saveActiveId(nextActive)
+            invalidateRuntimeLocked()
+        }
+        true
+    }
+
+    suspend fun close() {
+        mutex.withLock { invalidateRuntimeLocked() }
+    }
+
+    private suspend fun initLocked() {
+        if (initialized) return
+        initialized = true
+        val loaded = store.loadAll().ifEmpty {
+            listOf(DEFAULT_ONEDRIVE_SOURCE).also { store.saveAll(it) }
+        }
+        _sources.value = loaded
+        val storedActive = store.loadActiveId()
+        val active = storedActive?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.first().id
+        _activeId.value = active
+        if (storedActive != active) store.saveActiveId(active)
+    }
+
+    private suspend fun persistNewLocked(config: LibrarySourceConfig) {
+        val next = _sources.value + config
+        store.saveAll(next)
+        _sources.value = next
+    }
+
+    private fun invalidateRuntimeLocked() {
+        runtime?.close()
+        runtime = null
+        runtimeSourceId = null
+    }
+
+    private fun normalizeRoot(path: String): String = path.trim().trim('/')
+
+    companion object {
+        const val DEFAULT_ONEDRIVE_ID = "onedrive-default"
+
+        val DEFAULT_ONEDRIVE_SOURCE = LibrarySourceConfig(
+            id = DEFAULT_ONEDRIVE_ID,
+            displayName = "OneDrive",
+            type = LibrarySourceType.ONEDRIVE,
+        )
+    }
+}

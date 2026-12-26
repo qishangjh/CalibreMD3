@@ -53,3 +53,12 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - `app/src/main/java/io/legado/app/di/calibreModule.kt`
 - `app/src/main/java/io/legado/app/feature/calibre/{CalibreContract,CalibreViewModel,CalibreScreen}.kt`
 - `app/src/test/java/io/legado/app/data/...` 与 `app/src/test/resources/calibre/`
+- M1 多书库与 WebDAV 适配：`app/src/main/java/io/legado/app/data/source/calibre/{HttpTransport,OkHttpTransport,PrefixedBlobStore,WebDavBlobStore,LibrarySourceStore,DataStoreLibrarySourceStore,OneDriveAuthorizer}.kt`、`app/src/main/java/io/legado/app/data/security/AndroidLibrarySecretStore.kt`、`app/src/main/java/io/legado/app/data/repository/{CalibreSourceRuntime,CalibreSourceManager}.kt`
+- M1 测试：`app/src/test/java/io/legado/app/data/source/calibre/webdav/{WebDavTestServer,WebDavBlobStoreTest}.kt`、`app/src/test/java/io/legado/app/data/repository/{CalibreSourceManagerTest,CalibreSourceRuntimeFactoryTest}.kt`
+
+## M1 变更说明（不改上游文件）
+
+- HTTP 抽象收敛：`HttpTransport` / `HttpTransportResponse` / `JdkHttpTransport` 迁至 `HttpTransport.kt`；`OneDriveHttp.kt` 保留 `typealias` 兼容旧调用；生产统一使用 `OkHttpTransport`（支持 WebDAV `PROPFIND` 任意方法，关闭自动重定向避免凭据跨域泄漏）。
+- 书库来源配置存独立 DataStore `calibre_library_sources`（不污染 settings DataStore）；WebDAV 密码用 Android Keystore AES-GCM 加密存 `calibre_library_secrets`，配置 JSON 不含密码。
+- 每个来源使用独立缓存目录 `cache/sources/<id>/calibre/`，避免多库的 `metadata.db` 快照与正文缓存互相覆盖。
+- M1 当前点亮 OneDrive 与 WebDAV；Content Server / OPDS 在来源选择弹层置灰标注“即将支持”，由 M1-B 接入。

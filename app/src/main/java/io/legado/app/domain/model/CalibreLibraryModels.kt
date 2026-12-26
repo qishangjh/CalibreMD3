@@ -1,5 +1,7 @@
 package io.legado.app.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** Calibre 中单个可下载格式文件，relativePath 相对库根目录。 */
 data class CalibreFormat(
     val format: String,
@@ -86,4 +88,23 @@ data class CalibreSyncResult(
     val dbHash: String,
     val usedCachedSnapshot: Boolean,
     val error: String? = null,
+)
+
+/** 书库来源类型；M1 点亮 ONEDRIVE 与 WEBDAV，其余在后续里程碑接入。 */
+@Serializable
+enum class LibrarySourceType { ONEDRIVE, WEBDAV, CONTENT_SERVER, OPDS }
+
+/**
+ * 一个用户可见的书库来源配置。
+ * 密码等敏感信息不落在此模型，按 id 存于 LibrarySecretStore。
+ */
+@Serializable
+data class LibrarySourceConfig(
+    val id: String,
+    val displayName: String,
+    val type: LibrarySourceType,
+    val rootPath: String = "",
+    val baseUrl: String = "",
+    val username: String = "",
+    val sharedFolderId: String? = null,
 )
