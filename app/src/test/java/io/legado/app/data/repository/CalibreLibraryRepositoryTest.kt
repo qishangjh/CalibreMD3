@@ -3,6 +3,7 @@ package io.legado.app.data.repository
 import io.legado.app.data.source.calibre.CalibreQueryRunner
 import io.legado.app.data.source.calibre.FixtureBlobStore
 import io.legado.app.data.source.calibre.JdbcCalibreQueryRunner
+import io.legado.app.data.source.calibre.WebDavRemoteException
 import io.legado.app.data.source.calibre.testResource
 import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
@@ -22,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -180,6 +182,45 @@ class CalibreLibraryRepositoryTest {
         }
     }
 
+
+    @Test
+    fun `cover maps not found to null and propagates other failures`() = runBlocking {
+        // 404（远端缺 cover.jpg）→ null，loader 可记 missing 避免反复请求
+        val base = FixtureBlobStore(sampleRoot)
+        val notFoundBlobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                if (path.endsWith("cover.jpg")) throw WebDavRemoteException(404, "远端文件不存在: $path")
+                return base.open(path, range)
+            }
+        }
+        val repo = createRepository(notFoundBlobs)
+        try {
+            assertTrue(repo.refresh().updated)
+            assertNull("404 应视为确认无封面", repo.cover(1))
+            assertNull(repo.cover(1, "Liu Cixin/Three Body (1)/cover.jpg"))
+            assertNull(repo.cover(4))
+        } finally {
+            repo.close()
+        }
+
+        // 显式 coverPath 可跳过元数据查询；非 404 失败向上抛，调用方不写 missing
+        val blobs = FixtureBlobStore(sampleRoot)
+        val repo2 = createRepository(blobs)
+        try {
+            assertTrue(repo2.refresh().updated)
+            assertNotNull(repo2.cover(1, "Liu Cixin/Three Body (1)/cover.jpg"))
+            blobs.fail = true
+            assertNull(repo2.cover(4))
+            try {
+                repo2.cover(1)
+                fail("非 404 读取失败应抛出异常")
+            } catch (e: IllegalStateException) {
+                assertTrue(e.message!!.contains("模拟网络中断"))
+            }
+        } finally {
+            repo2.close()
+        }
+    }
 
     @Test
     fun `restoreSnapshot reopens persisted metadata without network`() = runBlocking {

@@ -1,9 +1,24 @@
 package io.legado.app.data.source.calibre
 
+import io.legado.app.data.source.calibre.opds.OpdsRemoteException
 import io.legado.app.domain.gateway.BlobSource
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
+
+/** 各来源的远端异常类型不统一，这里统一识别「确认不存在」（HTTP 404），供上层区分 missing 与临时失败。 */
+internal fun isNotFound(t: Throwable): Boolean {
+    var current: Throwable? = t
+    while (current != null) {
+        when (current) {
+            is WebDavRemoteException -> return current.status == 404
+            is OneDriveRemoteException -> return current.status == 404
+            is OpdsRemoteException -> return current.status == 404
+            else -> current = current.cause
+        }
+    }
+    return false
+}
 
 /** 通用 HTTP 响应；body 为流式 BlobSource，调用方负责 close。 */
 data class HttpTransportResponse(

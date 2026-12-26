@@ -339,17 +339,17 @@ class CalibreViewModel(
     }
 
     /** 封面：内存/磁盘缓存命中即返回；否则经当前来源的网关只读拉取。 */
-    suspend fun loadCover(bookId: Long): ImageBitmap? {
+    suspend fun loadCover(bookId: Long, coverPath: String?): ImageBitmap? {
         val sourceKey = sources.activeId.value ?: "default"
         covers.memoryGet(sourceKey, bookId)?.let { return it }
         return withContext(Dispatchers.IO) {
-            covers.load(sourceKey, bookId) {
+            covers.load(sourceKey, bookId, coverPath) {
                 val runtime = sources.activeRuntime()
                 if (runtime == null || sources.activeId.value != sourceKey) {
-                    null
-                } else {
-                    runtime.gateway.cover(bookId)
+                    // 抛出而非返回 null：来源切换/不可用属于临时失败，不应记 missing
+                    throw IllegalStateException("书库不可用")
                 }
+                runtime.gateway.cover(bookId, coverPath)
             }
         }
     }
@@ -665,6 +665,7 @@ class CalibreViewModel(
                 }
             }
             val result = withContext(Dispatchers.IO) { runtime.gateway.refresh() }
+            if (result.updated) covers.clearMissing()
             val message = when {
                 result.error != null -> "使用上次同步的书库：${result.error}"
                 result.updated -> "已同步 ${result.bookCount} 本书"

@@ -15,6 +15,18 @@ class CalibreMetadataReaderTest {
     private fun readerOf(root: File = sampleRoot) =
         CalibreMetadataReader(JdbcCalibreQueryRunner(File(root, "metadata.db").absolutePath))
 
+    /** 记录实际下发的 SQL，用于断言缓存是否生效。 */
+    private class CountingQueryRunner(private val delegate: CalibreQueryRunner) : CalibreQueryRunner {
+        val sqls = mutableListOf<String>()
+
+        override fun query(sql: String, args: List<Any?>): CalibreResultSet {
+            sqls += sql
+            return delegate.query(sql, args)
+        }
+
+        override fun close() = delegate.close()
+    }
+
     @Test
     fun `schema discovery and full field mapping`() = readerOf().use { reader ->
         assertTrue(reader.tables().containsAll(listOf("books", "authors", "data", "ratings")))
@@ -100,6 +112,45 @@ class CalibreMetadataReaderTest {
             assertEquals(1, reader.queryBooks(LibFilter()).total)
             assertEquals(0, reader.queryBooks(LibFilter(query = "精简", tag = "科幻")).total)
             assertEquals(0, reader.queryBooks(LibFilter(minStars = 3)).total)
+        }
+    }
+
+    @Test
+    fun `facets are computed once per reader`() {
+        val counting = CountingQueryRunner(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
+        CalibreMetadataReader(counting).use { reader ->
+            reader.queryBooks(LibFilter(limit = 2))
+            reader.queryBooks(LibFilter(limit = 2, offset = 2))
+            reader.facets()
+            assertEquals("facets 应只计算一次", 6, counting.sqls.count { it.contains("SELECT DISTINCT") })
+        }
+    }
+
+    @Test
+    fun `pagination reuses cached total per filter`() {
+        val counting = CountingQueryRunner(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
+        CalibreMetadataReader(counting).use { reader ->
+            reader.queryBooks(LibFilter(limit = 2, offset = 0))
+            reader.queryBooks(LibFilter(limit = 2, offset = 2))
+            assertEquals("同筛选翻页只 COUNT 一次", 1, counting.sqls.count { it.contains("COUNT(*)") })
+
+            reader.queryBooks(LibFilter(query = "三体", limit = 2))
+            assertEquals("换搜索词重新 COUNT", 2, counting.sqls.count { it.contains("COUNT(*)") })
+
+            reader.queryBooks(LibFilter(limit = 2, offset = 2, sort = LibSort.SERIES, descending = true))
+            assertEquals("换排序/分页不应重新 COUNT", 2, counting.sqls.count { it.contains("COUNT(*)") })
+        }
+    }
+
+    @Test
+    fun `coverPath lookup returns path only when has_cover`() {
+        readerOf().use { reader ->
+            assertEquals("Liu Cixin/Three Body (1)/cover.jpg", reader.coverPath(1))
+            assertNull(reader.coverPath(4))
+            assertNull(reader.coverPath(9999))
+        }
+        readerOf(testResource("calibre/minimal-library")).use { reader ->
+            assertNull(reader.coverPath(11))
         }
     }
 

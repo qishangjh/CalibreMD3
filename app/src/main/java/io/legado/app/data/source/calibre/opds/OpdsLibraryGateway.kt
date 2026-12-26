@@ -1,6 +1,7 @@
 package io.legado.app.data.source.calibre.opds
 
 import io.legado.app.data.source.calibre.LibrarySourceException
+import io.legado.app.data.source.calibre.isNotFound
 import io.legado.app.domain.gateway.CalibreLibraryGateway
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.CalibreFormat
@@ -82,9 +83,9 @@ class OpdsLibraryGateway(
 
     override suspend fun restoreSnapshot(): Boolean = snapshot != null
 
-    /** OPDS 封面链接（coverHref 为绝对/相对 href，由 client.resolve 处理）；只读。 */
-    override suspend fun cover(bookId: Long): ByteArray? {
-        val href = snapshot?.books?.firstOrNull { it.id == bookId }?.coverPath ?: return null
+    /** OPDS 封面链接（coverHref 为绝对/相对 href，由 client.resolve 处理）；404 返回 null，其它失败向上抛。 */
+    override suspend fun cover(bookId: Long, coverPath: String?): ByteArray? {
+        val href = coverPath ?: snapshot?.books?.firstOrNull { it.id == bookId }?.coverPath ?: return null
         return try {
             val source = client.open(href, null)
             try {
@@ -105,7 +106,7 @@ class OpdsLibraryGateway(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            null
+            if (isNotFound(e)) null else throw e
         }
     }
 
