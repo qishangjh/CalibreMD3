@@ -151,5 +151,5 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `ui/config/themeConfig/ThemeConfigScreen.kt` | 主题风格下拉去掉 Oxygen 附加项；历史非 Coui 值统一显示 material |
 | `ui/theme/ThemeResolver.kt` | oxygen / miuix / mochi 已保存值统一回退 Material |
 | `feature/library/LibraryAddViewModel.kt` | 移除 full-access 的 client id 拦截（同源插件确认内置 client id 支持全盘，且本次以 `-PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access` 构建） |
-| `app/src/test/.../CalibreSourceManagerTest.kt` | 按“无默认来源”重写 4 个用例并补 1 个迁移用例（jvm-verify 79 例） |
+| `app/src/test/.../CalibreSourceManagerTest.kt` | 按“无默认来源”重写 4 个用例并补 1 个迁移用例（jvm-verify 75 例） |
 
