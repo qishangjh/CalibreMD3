@@ -1,6 +1,6 @@
 package io.legado.app.data.source.calibre
 
-import io.legado.app.constant.BookType
+import io.legado.app.constant.BookSourceType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 
@@ -35,7 +35,7 @@ object CalibreSearchSource {
                         bookSourceUrl = URL,
                         bookSourceName = NAME,
                         bookSourceGroup = GROUP,
-                        bookSourceType = BookType.text,
+                        bookSourceType = BookSourceType.default,
                         enabled = true,
                         enabledExplore = false,
                         searchUrl = SEARCH_URL,

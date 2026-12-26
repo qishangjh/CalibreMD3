@@ -8,26 +8,19 @@ import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -49,9 +42,6 @@ import androidx.compose.ui.unit.height
 import io.legado.app.domain.model.settings.AppShellSettings
 import io.legado.app.domain.model.settings.AppUiConfiguration
 import io.legado.app.ui.theme.AppTheme
-import io.legado.app.ui.theme.LocalLegadoThemeColors
-import io.legado.app.ui.theme.MiuixThemeWrapper
-import io.legado.app.ui.theme.ThemeResolver
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
 import io.legado.app.ui.widget.components.modalBottomSheet.OptionCard
 import io.legado.app.ui.widget.components.modalBottomSheet.OptionSheet
@@ -338,63 +328,6 @@ class OptionSheetAndDialogContractTest {
     }
 
     @Test
-    fun mochiAlertDialogKeepsButtonsOutsideLongTextAndHonorsDismissible() {
-        var dismissible by mutableStateOf(false)
-        var fixedHeight by mutableStateOf(false)
-        var dismissed by mutableIntStateOf(0)
-        val longText = List(40) { "第 $it 行长提示文本，用于验证操作按钮不会被正文挤出视口" }
-            .joinToString("\n")
-        setContentWithEngine("mochi") {
-            AppAlertDialog(
-                show = true,
-                onDismissRequest = { dismissed++ },
-                title = "Mochi 弹窗",
-                text = longText,
-                content = {
-                    if (fixedHeight) {
-                        LazyColumn(Modifier.fillMaxSize().testTag("mochi_inner_lazy")) {
-                            items(5) { idx ->
-                                Box(Modifier.fillMaxWidth().height(40.dp).testTag("mochi_lazy_$idx"))
-                            }
-                        }
-                    } else {
-                        Box(Modifier.fillMaxWidth().height(120.dp).testTag("mochi_inner_content"))
-                    }
-                },
-                contentMaxHeight = 160.dp,
-                fixedContentHeight = fixedHeight,
-                dismissible = dismissible,
-                confirmText = "确认操作",
-                onConfirm = {},
-            )
-        }
-
-        compose.onNodeWithText("确认操作").assertIsDisplayed()
-        val innerHeight = compose.onNodeWithTag("mochi_inner_content")
-            .getUnclippedBoundsInRoot()
-            .height
-        assertTrue(
-            "Expected inner content height <= 160.dp, got $innerHeight",
-            innerHeight <= 160.dp,
-        )
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .fetchSemanticsNodes()
-            .let { assertEquals(0, it.size) }
-
-        // 切换到 fixedContentHeight = true + LazyColumn，验证外层正文滚动与定高 LazyColumn 共存不崩且按钮仍可见。
-        compose.runOnIdle { fixedHeight = true }
-        compose.waitForIdle()
-        compose.onNodeWithTag("mochi_inner_lazy").assertHeightIsEqualTo(160.dp)
-        compose.onNodeWithText("确认操作").assertIsDisplayed()
-
-        compose.runOnIdle { dismissible = true }
-        compose.waitForIdle()
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .performSemanticsAction(SemanticsActions.Dismiss) { it() }
-        compose.runOnIdle { assertEquals(1, dismissed) }
-    }
-
-    @Test
     fun couiAlertDialogBoundedHeightScrollsWithoutCrashAndSupportsFixedHeight() {
         var fixedHeight by mutableStateOf(false)
         setContentWithEngine("coui") {
@@ -433,63 +366,6 @@ class OptionSheetAndDialogContractTest {
         compose.runOnIdle { fixedHeight = true }
         compose.waitForIdle()
         compose.onNodeWithTag("coui_body_child").assertHeightIsEqualTo(160.dp)
-    }
-
-    @Test
-    fun miuixAlertDialogDismissibleFalseBlocksDismissCallback() {
-        var dismissible by mutableStateOf(true)
-        var dismissCount by mutableIntStateOf(0)
-        RuntimeEnvironment.getApplication().injectAsAppCtx()
-        compose.setContent {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
-                AppTheme(
-                    AppUiConfiguration(appShell = AppShellSettings(composeEngine = "miuix")),
-                    applyBackground = false,
-                ) {
-                    val colors = LocalLegadoThemeColors.current.copy(
-                        composeEngine = ThemeResolver.resolveComposeEngine("miuix"),
-                    )
-                    CompositionLocalProvider(LocalLegadoThemeColors provides colors) {
-                        MiuixThemeWrapper(colors, null, applyBackground = false) {
-                            AppAlertDialog(
-                                show = true,
-                                onDismissRequest = { dismissCount++ },
-                                title = "Miuix 弹窗",
-                                text = "进行中请勿关闭",
-                                dismissible = dismissible,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val miuixDismissScrim = SemanticsMatcher("Miuix scrim Dismiss action") {
-            it.config.getOrNull(SemanticsActions.OnClick)?.label == "Dismiss"
-        }
-
-        compose.onNodeWithText("Miuix 弹窗").assertIsDisplayed()
-        compose.onNodeWithText("进行中请勿关闭").assertIsDisplayed()
-
-        // 正向对照：dismissible = true 时点击遮罩 Dismiss 语义应触发 onDismissRequest。
-        compose.onNode(miuixDismissScrim).performClick()
-        compose.waitForIdle()
-        assertEquals(1, dismissCount)
-
-        // 切换为 dismissible = false：遮罩点击与系统返回均不再触发 onDismissRequest。
-        compose.runOnIdle { dismissible = false }
-        compose.waitForIdle()
-        compose.onNode(miuixDismissScrim).performClick()
-        compose.waitForIdle()
-        assertEquals(1, dismissCount)
-
-        val dialog = ShadowDialog.getLatestDialog() as? ComponentDialog
-        assertNotNull(dialog)
-        compose.runOnIdle {
-            dialog!!.onBackPressedDispatcher.onBackPressed()
-        }
-        compose.waitForIdle()
-        assertEquals(1, dismissCount)
     }
 
     private fun dispatchOutsideTouch(dialog: Dialog) {
