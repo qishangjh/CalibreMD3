@@ -24,6 +24,7 @@ kotlin {
     sourceSets["main"].kotlin.setSrcDirs(listOf("$repo/app/src/main/java"))
     sourceSets["main"].kotlin.include(
         "io/legado/app/domain/model/CalibreLibraryModels.kt",
+        "io/legado/app/domain/model/CalibreSyncModels.kt",
         "io/legado/app/domain/gateway/MetadataProvider.kt",
         "io/legado/app/domain/gateway/BlobStore.kt",
         "io/legado/app/domain/gateway/CalibreLibraryGateway.kt",
@@ -47,6 +48,9 @@ kotlin {
         "io/legado/app/data/repository/CalibreLibraryRepository.kt",
         "io/legado/app/data/repository/CalibreSourceRuntime.kt",
         "io/legado/app/data/repository/CalibreSourceManager.kt",
+        "io/legado/app/data/source/calibre/sync/SyncSqlDb.kt",
+        "io/legado/app/data/source/calibre/sync/SyncPlanner.kt",
+        "io/legado/app/data/source/calibre/sync/SqlSyncStateStore.kt",
     )
     sourceSets["test"].kotlin.setSrcDirs(listOf("$repo/app/src/test/java"))
     sourceSets["test"].kotlin.include(
@@ -60,6 +64,9 @@ kotlin {
         "io/legado/app/data/source/calibre/webdav/WebDavTestServer.kt",
         "io/legado/app/data/source/calibre/webdav/WebDavBlobStoreTest.kt",
         "io/legado/app/data/repository/CalibreSourceManagerTest.kt",
+        "io/legado/app/data/source/calibre/sync/SyncPlannerTest.kt",
+        "io/legado/app/data/source/calibre/sync/JdbcSyncSqlDb.kt",
+        "io/legado/app/data/source/calibre/sync/SqlSyncStateStoreTest.kt",
         "io/legado/app/data/repository/CalibreSourceRuntimeFactoryTest.kt",
         "io/legado/app/data/source/calibre/opds/OpdsTestServer.kt",
         "io/legado/app/data/source/calibre/opds/OpdsFeedParserTest.kt",

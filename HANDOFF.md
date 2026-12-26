@@ -127,7 +127,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 ```
 
 当前验证基线（2026-12-26，`133b8f263`，均全绿）：
-- `tools/jvm-verify`：**52 用例**（元数据内核、仓库/回滚、OneDrive、WebDAV、来源管理、来源工厂、OPDS 解析与端到端）
+- `tools/jvm-verify`：**73 用例**（元数据内核、仓库/回滚、OneDrive、WebDAV、来源管理、来源工厂、OPDS 解析与端到端；2026-12-26 新增同步内核 21 例：`SyncPlannerTest` 16 + `SqlSyncStateStoreTest` 5）
 - `:app:testAppCoreDebugUnitTest --tests "io.legado.app.data.*"`：**714 用例**（含 Calibre 相关 52）
 - `:app:compileAppCoreDebugKotlin`、`:app:assembleAppCoreDebug` 通过
 - APK：`app/build/outputs/apk/appCore/debug/app-app-core-universal-debug.apk`（同时拷到 `/workspace/CalibreMD3-appCore-universal-debug.apk`，未入库）
@@ -158,3 +158,13 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 推送到私有仓库使用一次性 URL：`git push https://x-access-token:<PAT>@github.com/qishangjh/CalibreMD3.git HEAD:main`；PAT 不写进任何文件、remote 或 git 配置。若 PAT 失效或已轮换，向用户索取新的。
 - 不要提交：keystore、PAT、APK、`/root/.codebuddy` 下的临时验证目录、`/workspace/*.bundle`。
 - 交付 APK 时从 `app/build/outputs/apk/appCore/debug/` 拷贝到 `/workspace/CalibreMD3-appCore-universal-debug.apk` 供用户安装。
+
+## 9. 同步引擎工作流（方案 A 定稿，2026-12-26）
+
+- 决策：**方案 A 外挂书库域**；一本书多格式；OneDrive 必须；legado 的阅读进度/标注**不**写回 Calibre。
+- 设计与移植对照：`docs/dev/calibre-md3/sync-engine-design.md`（源算法来自 `qishangjh/Calibre-Cloud-Format-Sync`）。
+- 已完成 S1：`domain/model/CalibreSyncModels.kt`、`data/source/calibre/sync/{SyncSqlDb,SyncPlanner,SqlSyncStateStore}.kt`（JVM 可测）、
+  `AndroidSyncSqlDb.kt`（平台实现），`tools/jvm-verify` 新增 21 例全绿。
+- 下一步 S2：`SyncEngine.run` 执行器（快照 / 计划 / 上传下载 / 冲突入队 / 回收站 / 熔断 / 记基线 + 历史）与仿真远端单测；
+  S3 再扩 OneDrive（delta / move / delete）与 WebDAV（etag / mtime / MOVE / DELETE）适配器。
+- 本工作副本的 `origin` 指向私有仓库 `qishangjh/CalibreMD3`，另设 `upstream` 指向上游；推送用临时 header，不落 token。
