@@ -469,9 +469,8 @@ class CalibreViewModel(
             val runtime = sources.activeRuntime() ?: throw IllegalStateException("尚未选择书库")
             val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException("书籍不存在，请刷新书库")
             val bookUrl = runtime.launcher.prepare(book, chosen)
-            // 回写 Calibre 元数据（标签/作者/简介/来源名），修复本地导入后元数据缺失、无标签
-            val sourceName = sources.sources.value.firstOrNull { it.id == sourceId }?.displayName.orEmpty()
-            shelfRepository.applyMetadata(bookUrl, book, sourceName)
+            // 回写 Calibre 元数据（标签/作者/简介），修复本地导入后元数据缺失、无标签
+            shelfRepository.applyMetadata(bookUrl, book)
             sourceId to bookUrl
         }
     }

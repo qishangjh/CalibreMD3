@@ -249,3 +249,12 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 书库书籍加入书架后回写标签/作者/简介/来源名，修复元数据不完整、无标签；元数据行 value 显式 onSurface 修复夜间黑色。
 - 验证：jvm-verify 79/79；`compileAppCoreDebugKotlin` + `assembleAppCoreDebug` 通过；APK v1+v2+v3 签名，versionName `1.0.1-beta_debug`。
 
+### 2026-12-26 20:5x：修复书库书籍打不开 / 无标签 / 夜间黑字 / 图标 / 黑屏
+
+- 根因：`applyMetadata` 曾把 `originName` 改成「书库·来源名」，破坏了本地书籍的 `isEpub`（依赖 `originName.endsWith(".epub")`）判断 → 类型识别失败 → 正文一直「加载数据中」。已改为不改 `originName`，标签/作者/简介回写保留。
+- 书库正文导入前先 `saveBookFile` 落到「设置→高级→书籍保存位置」，未设置时回退缓存直导。
+- 详情页快捷动作（已在书架/阅读记录/换源/格式）图标与文字显式 `onSurface`，修夜间黑字。
+- 传统图标重制为白底；`MainActivity` 接上 `Theme.App.Starting`（Splash 白底）消除冷启动黑屏。
+- 标签回写加日志 `书库元数据回写 tags=... series=... authors=...`，便于排查个别书库标签仍为空的情况。
+- 验证：jvm-verify 79/79；`compileAppCoreDebugKotlin` + `assembleAppCoreDebug` 通过；APK v1+v2+v3，versionName `1.0.1-beta_debug`，图标 webp 四角纯白。
+

@@ -234,3 +234,15 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `feature/calibre/CalibreViewModel.kt` | `prepareBook` 导入成功后调用 `applyMetadata` 回写元数据 |
 | `ui/book/info/UnifiedBookInfoScreen.kt`、`feature/calibre/CalibreBookDetail.kt` | 元数据行 value 文字显式 `onSurface` 颜色，修复夜间模式字体黑色 |
 
+## M9 · 修复书库书籍打不开/无标签/夜间黑字/图标白底/启动黑屏（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `data/repository/CalibreShelfRepository.kt` | `applyMetadata` 不再改写 `originName`（本地书籍靠 `originName.endsWith(".epub")` 判断 `isEpub`，改写会导致类型识别失败、正文加载不出）；标签回写 tags + series 到 `kind`，加日志 |
+| `feature/calibre/CalibreViewModel.kt` | 同步 `applyMetadata` 新签名 |
+| `data/source/calibre/AndroidCalibreBookImporter.kt` | 导入前用 `LocalBook.saveBookFile` 保存到「书籍保存位置」，未设置时回退直接导入缓存文件 |
+| `ui/book/info/UnifiedBookInfoScreen.kt` | `QuickAction` 图标与文字显式 `onSurface` 颜色，修复夜间模式「已在书架/阅读记录/换源/格式」一排显示黑色 |
+| `res/mipmap-*/ic_launcher*.webp`、`res/drawable/ic_launcher.webp` | 传统图标背景由米黄 `#FAF5EA` 重制为纯白 `#FFFFFF` |
+| `res/values/themes.xml` | `Theme.App.Starting` 的 `windowSplashScreenBackground` 改为白色 |
+| `AndroidManifest.xml` | `MainActivity` 接上 `Theme.App.Starting`（此前定义了 Splash 主题但未启用），消除冷启动黑屏 |
+

@@ -93,6 +93,7 @@
             android:configChanges="locale|layoutDirection|uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
             android:enableOnBackInvokedCallback="true"
             android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.App.Starting"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>

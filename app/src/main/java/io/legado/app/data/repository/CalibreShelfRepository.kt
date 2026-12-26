@@ -1,8 +1,8 @@
 package io.legado.app.data.repository
 
+import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.data.source.calibre.CalibreShelfLinkStore
-import io.legado.app.data.source.calibre.CalibreSearchSource
 import io.legado.app.domain.model.CalibreBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,18 +47,24 @@ class CalibreShelfRepository(
         links.put(sourceId, bookId, format, bookUrl)
     }
 
-    /** 加入书架后回写 Calibre 元数据（标签/作者/简介/来源名），修复本地导入时元数据缺失。 */
-    suspend fun applyMetadata(bookUrl: String, book: CalibreBook, sourceName: String) =
+    /** 加入书架后回写 Calibre 元数据（标签/作者/简介），修复本地导入时元数据缺失。 */
+    suspend fun applyMetadata(bookUrl: String, book: CalibreBook) =
         withContext(Dispatchers.IO) {
             val local = appDb.bookDao.getBook(bookUrl) ?: return@withContext
+            AppLog.put(
+                "书库元数据回写 bookUrl=$bookUrl title=${book.title} " +
+                    "tags=${book.tags} series=${book.series} authors=${book.authors}"
+            )
             if (book.authors.isNotEmpty()) local.author = book.authors.joinToString("、")
-            if (book.tags.isNotEmpty()) local.kind = book.tags.joinToString(",")
+            // 标签：Calibre tags + 系列（series）作为额外标签
+            val tags = buildList {
+                addAll(book.tags)
+                book.series?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }.distinct()
+            if (tags.isNotEmpty()) local.kind = tags.joinToString(",")
             if (book.intro.isNotBlank()) local.intro = book.intro
-            local.originName = if (sourceName.isNotBlank()) {
-                "${CalibreSearchSource.NAME} · $sourceName"
-            } else {
-                CalibreSearchSource.NAME
-            }
+            // 不改 originName：本地书籍的 originName 用于类型判断（isEpub/isLocalTxt 依赖
+            // originName.endsWith(".epub") 等），改写会导致书籍类型识别失败、正文加载不出来。
             appDb.bookDao.update(local)
         }
 
