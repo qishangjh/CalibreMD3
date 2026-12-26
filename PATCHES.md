@@ -246,3 +246,12 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `res/values/themes.xml` | `Theme.App.Starting` 的 `windowSplashScreenBackground` 改为白色 |
 | `AndroidManifest.xml` | `MainActivity` 接上 `Theme.App.Starting`（此前定义了 Splash 主题但未启用），消除冷启动黑屏 |
 
+
+## M10 · applicationId 改为自有域名 + 签名/发布切到仓库所有者（2026-12-26）
+
+| 文件 | 位置 | 改动 | 原因 |
+|---|---|---|---|
+| `app/build.gradle.kts` | `defaultConfig.applicationId` | `io.legato.kazusa.calibre` → `io.github.qishangjh.kureader` | 使用仓库所有者自有包名，`namespace` 保持 `io.legado.app` 不变 |
+| `.github/workflows/auto-release.yml`、`release.yml` | 签名/发布门槛 | `github.actor == 'HapeLee'` → `github.repository_owner == 'qishangjh'` | 签名与发布只对仓库所有者生效，fork PR 不提供 secrets |
+| `.github/workflows/build-apk-for-user.yml` | 构建步骤 | 改构建并分发 Release 变体（正式签名、R8），产物名统一为 `KUreader-*` | 用户构建包与正式发布一致 |
+| `baselineProfile/src/main/java/io/legado/baselineprofile/*.kt` | 默认包名兜底 | 同步为新 applicationId | 手动跑 Macrobenchmark 时包名兜底值保持正确 |

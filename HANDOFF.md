@@ -5,7 +5,7 @@
 
 ## 1. 项目一句话
 
-基于上游 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（基线 `d0975f3`）的独立分支，做 **Calibre 云书库安卓客户端**：手机上浏览远端 Calibre 书库（`metadata.db` 或 OPDS），按需下载正文，交给 Legado 阅读器打开。包名 `io.legato.kazusa.calibre`（debug 为 `.debug`），可与官方 Legado 共存。
+基于上游 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（基线 `d0975f3`）的独立分支，做 **Calibre 云书库安卓客户端**：手机上浏览远端 Calibre 书库（`metadata.db` 或 OPDS），按需下载正文，交给 Legado 阅读器打开。包名 `io.github.qishangjh.kureader`（debug 为 `.debug`），可与官方 Legado 共存。
 
 - 私有仓库：`qishangjh/CalibreMD3`，分支 `main`
 - 本地 `origin` **保持上游地址不动**，推送私有仓库时用临时 URL（见 §8）
