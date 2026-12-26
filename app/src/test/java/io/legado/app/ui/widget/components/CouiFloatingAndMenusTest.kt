@@ -71,7 +71,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import splitties.init.injectAsAppCtx
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -326,7 +325,7 @@ class CouiFloatingAndMenusTest {
 
     @Test
     fun tabTrailingActionsHaveTheirOwnClickTargetAndKeepBothEdgesInset() {
-        val engines = listOf("material", "miuix", "mochi", "coui")
+        val engines = listOf("material", "coui")
         val activeEngine = mutableStateOf(engines.first())
         val showAction = mutableStateOf(true)
         val actions = mutableListOf<String>()
@@ -335,28 +334,25 @@ class CouiFloatingAndMenusTest {
             val engine = activeEngine.value
             AppTheme(AppUiConfiguration(
                 appShell = AppShellSettings(composeEngine = engine),
-                theme = ThemeSettings(useHyperOs4Components = engine == "miuix"),
+                theme = ThemeSettings(),
             )) {
-                // The test compiler cannot render the Miuix squircle shader.
-                CompositionLocalProvider(LocalSquircleEnabled provides false) {
-                    Box(Modifier.width(280.dp).testTag("Header")) {
-                        AppTabRow(
-                            tabTitles = listOf("First", "Last"),
-                            selectedTabIndex = 0,
-                            onTabSelected = { error("Trailing action must not change tabs") },
-                            isScrollable = false,
-                            horizontalPadding = 12.dp,
-                            trailingAction = if (showAction.value) {
-                                {
-                                    AppTabRowIconButton(
-                                        icon = Icons.Filled.Menu,
-                                        contentDescription = "Browse",
-                                        onClick = { actions.add(engine) },
-                                    )
-                                }
-                            } else null,
-                        )
-                    }
+                Box(Modifier.width(280.dp).testTag("Header")) {
+                    AppTabRow(
+                        tabTitles = listOf("First", "Last"),
+                        selectedTabIndex = 0,
+                        onTabSelected = { error("Trailing action must not change tabs") },
+                        isScrollable = false,
+                        horizontalPadding = 12.dp,
+                        trailingAction = if (showAction.value) {
+                            {
+                                AppTabRowIconButton(
+                                    icon = Icons.Filled.Menu,
+                                    contentDescription = "Browse",
+                                    onClick = { actions.add(engine) },
+                                )
+                            }
+                        } else null,
+                    )
                 }
             }
         }
@@ -379,11 +375,9 @@ class CouiFloatingAndMenusTest {
             assertTrue("$engine first tab left edge: $first in $header", first.left >= header.left + expectedMargin - 1f)
             assertTrue("$engine button right edge: $button in $header", button.right <= header.right - expectedActionMargin + 1f)
             assertTrue("$engine last tab right edge: $last in $header", last.right <= header.right - expectedMargin + 1f)
-            if (engine != "mochi") {
-                assertEquals(expectedMargin, first.left - header.left, 1f)
-                assertEquals(expectedActionMargin, header.right - button.right, 1f)
-                assertEquals(with(compose.density) { 8.dp.toPx() }, button.left - last.right, 1f)
-            }
+            assertEquals(expectedMargin, first.left - header.left, 1f)
+            assertEquals(expectedActionMargin, header.right - button.right, 1f)
+            assertEquals(with(compose.density) { 8.dp.toPx() }, button.left - last.right, 1f)
             action.performClick()
             compose.runOnIdle { showAction.value = false }
             compose.onNode(hasContentDescription("Browse")).assertDoesNotExist()
@@ -391,10 +385,8 @@ class CouiFloatingAndMenusTest {
             val lastWithoutAction = compose.onNodeWithText("Last").fetchSemanticsNode().boundsInRoot
             assertTrue("$engine first tab left edge", firstWithoutAction.left >= header.left + expectedMargin - 1f)
             assertTrue("$engine last tab right edge", lastWithoutAction.right <= header.right - expectedMargin + 1f)
-            if (engine != "mochi") {
-                assertEquals(expectedMargin, firstWithoutAction.left - header.left, 1f)
-                assertEquals(expectedMargin, header.right - lastWithoutAction.right, 1f)
-            }
+            assertEquals(expectedMargin, firstWithoutAction.left - header.left, 1f)
+            assertEquals(expectedMargin, header.right - lastWithoutAction.right, 1f)
         }
         compose.runOnIdle { assertEquals(engines, actions) }
     }

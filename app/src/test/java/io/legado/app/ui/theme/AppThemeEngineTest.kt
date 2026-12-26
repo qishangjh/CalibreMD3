@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -24,8 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
@@ -71,7 +68,6 @@ import io.legado.app.ui.config.themeConfig.ThemeConfigUiState
 import io.legado.app.ui.widget.components.AppRadioButton
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.AppSlider
-import io.legado.app.ui.widget.components.LocalAppGlassOverlay
 import io.legado.app.ui.widget.components.SplicedColumnGroup
 import io.legado.app.ui.widget.components.checkBox.AppCheckbox
 import io.legado.app.ui.widget.components.coui.CouiGlassScrollBehavior
@@ -90,7 +86,6 @@ import io.legado.app.ui.widget.components.topbar.TopBarAnimatedActionButton
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,8 +97,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import splitties.init.injectAsAppCtx
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import ui.feice.mochi.theme.MochiTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
@@ -111,114 +104,6 @@ import ui.feice.mochi.theme.MochiTheme
 @LooperMode(LooperMode.Mode.PAUSED)
 class AppThemeEngineTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun mochiUsesTheCustomPaletteAndLocalOverridesAndInheritsFonts() {
-        RuntimeEnvironment.getApplication().injectAsAppCtx()
-        val customPrimary = Color(0xFF123456)
-        val overridePrimary = Color(0xFF285040)
-        var rootPrimary = Color.Unspecified
-        var localPrimary = Color.Unspecified
-        var materialPrimary = Color.Unspecified
-        var titleFamily: FontFamily? = null
-        var bodyFamily: FontFamily? = null
-        compose.setContent {
-            AppTheme(
-                AppUiConfiguration(
-                    appShell = AppShellSettings(composeEngine = "mochi"),
-                    theme = ThemeSettings(
-                        appTheme = "12", enableDeepPersonalization = true, themeColor = 0xFF123456.toInt(),
-                    ),
-                ),
-                applyBackground = false,
-            ) {
-                val root = MochiTheme.colorScheme.primary
-                SideEffect { rootPrimary = root }
-                ProvideColorSchemeOverride(lightColorScheme(primary = overridePrimary)) {
-                    val local = MochiTheme.colorScheme.primary
-                    val material = MaterialTheme.colorScheme.primary
-                    SideEffect { localPrimary = local; materialPrimary = material }
-                    MaterialTheme(typography = Typography(bodyLarge = TextStyle(fontFamily = FontFamily.Monospace))) {
-                        ProvideMochiTheme(MaterialTheme.colorScheme, false) {
-                            val title = MochiTheme.textStyles.largeTitle.fontFamily
-                            val body = MochiTheme.textStyles.bodyLarge.fontFamily
-                            SideEffect { titleFamily = title; bodyFamily = body }
-                        }
-                    }
-                }
-            }
-        }
-        compose.runOnIdle {
-            assertEquals(customPrimary, rootPrimary)
-            assertEquals(overridePrimary, localPrimary)
-            assertEquals(overridePrimary, materialPrimary)
-            assertEquals(FontFamily.Monospace, titleFamily)
-            assertEquals(FontFamily.Monospace, bodyFamily)
-        }
-    }
-
-    @Test
-    fun persistedStyleSelectsItsBackendAndTracksRuntimeDarkModeChanges() {
-        RuntimeEnvironment.getApplication().injectAsAppCtx()
-        val configuration = mutableStateOf(AppUiConfiguration())
-        var observedEngine = ComposeEngine.Material
-        var observedDark = false
-        var observedPrimary = Color.Unspecified
-        var backendPrimary = Color.Unspecified
-        var observedContent: Any? = null
-
-        compose.setContent {
-            AppTheme(configuration.value, applyBackground = false) {
-                val contentToken = remember { Any() }
-                val engine = LegadoTheme.composeEngine
-                val dark = LegadoTheme.isDark
-                val primary = LegadoTheme.colorScheme.primary
-                val backend = when (engine) {
-                    ComposeEngine.Oxygen -> io.oxygenx.theme.OxygenTheme.colorScheme.primary
-                    ComposeEngine.Material -> MaterialTheme.colorScheme.primary
-                    ComposeEngine.Mochi -> MochiTheme.colorScheme.primary
-                    ComposeEngine.Miuix -> MiuixTheme.colorScheme.primary
-                    ComposeEngine.Coui -> CouiTheme.colorScheme.accent
-                }
-                SideEffect {
-                    observedEngine = engine
-                    observedDark = dark
-                    observedPrimary = primary
-                    backendPrimary = backend
-                    observedContent = contentToken
-                }
-            }
-        }
-
-        val initialContent = compose.runOnIdle { checkNotNull(observedContent) }
-
-        listOf(
-            "material" to ComposeEngine.Material,
-            "oxygen" to ComposeEngine.Oxygen,
-            "OXYGEN" to ComposeEngine.Oxygen,
-            "miuix" to ComposeEngine.Miuix,
-            "MIUIX" to ComposeEngine.Miuix,
-            "mochi" to ComposeEngine.Mochi,
-            "MOCHI" to ComposeEngine.Mochi,
-            "coui" to ComposeEngine.Coui,
-            "unknown" to ComposeEngine.Material,
-        ).forEach { (storedValue, engine) ->
-            listOf(false, true).forEach { dark ->
-                compose.runOnIdle {
-                    configuration.value = AppUiConfiguration(
-                        appShell = AppShellSettings(composeEngine = storedValue),
-                        isSystemDarkTheme = dark,
-                    )
-                }
-                compose.runOnIdle {
-                    assertEquals(storedValue, engine, observedEngine)
-                    assertEquals("$storedValue dark=$dark", dark, observedDark)
-                    assertEquals("$storedValue dark=$dark", backendPrimary, observedPrimary)
-                    assertSame("$storedValue content survives theme switch", initialContent, observedContent)
-                }
-            }
-        }
-    }
 
     @Test
     fun couiDefaultUsesNativeColorsAndKeepsExplicitPaletteOverrides() {
@@ -716,117 +601,4 @@ class AppThemeEngineTest {
         }
     }
 
-    @Test
-    fun transparentThemeUsesMiuixSurfaceForTheWindow() {
-        RuntimeEnvironment.getApplication().injectAsAppCtx()
-        val configuration = mutableStateOf(
-            AppUiConfiguration(
-                appShell = AppShellSettings(composeEngine = "miuix"),
-                theme = ThemeSettings(appTheme = "13"),
-            )
-        )
-        var windowColor = Color.Unspecified
-        var surface = Color.Unspecified
-        compose.setContent {
-            AppTheme(configuration.value, applyBackground = false) {
-                val color = windowBackgroundColor()
-                val miuixSurface = MiuixTheme.colorScheme.surface
-                SideEffect {
-                    windowColor = color
-                    surface = miuixSurface
-                }
-            }
-        }
-
-        for (monet in listOf(false, true)) {
-            for (dark in listOf(false, true)) {
-                compose.runOnIdle {
-                    configuration.value = configuration.value.copy(
-                        isSystemDarkTheme = dark,
-                        theme = ThemeSettings(appTheme = "13", useMiuixMonet = monet),
-                    )
-                }
-                compose.runOnIdle {
-                    assertEquals(1f, surface.alpha, 0f)
-                    assertEquals("monet=$monet dark=$dark", surface, windowColor)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun miuixAppliesMonochromeEInkPaletteAndDisablesGlassOverlay() {
-        RuntimeEnvironment.getApplication().injectAsAppCtx()
-        val isDark = mutableStateOf(false)
-        val eInkGlobal = mutableStateOf(true)
-        var miuixPrimary = Color.Unspecified
-        var legadoPrimary = Color.Unspecified
-        var legadoOutlineVariant = Color.Unspecified
-        var overrideMiuixPrimary = Color.Unspecified
-        var hasPopupHost = true
-        var hasBackdrop = true
-        var hasGlassOverlay = true
-
-        compose.setContent {
-            AppTheme(
-                AppUiConfiguration(
-                    appShell = AppShellSettings(
-                        composeEngine = "miuix",
-                        eInkGlobalMode = eInkGlobal.value,
-                        themeMode = if (isDark.value) "2" else "1",
-                    ),
-                    theme = ThemeSettings(
-                        appTheme = if (eInkGlobal.value) "0" else "4",
-                        useMiuixMonet = true,
-                        useHyperOs4Components = true,
-                    ),
-                ),
-            ) {
-                val mPrimary = MiuixTheme.colorScheme.primary
-                val lPrimary = LegadoTheme.colorScheme.primary
-                val lOutlineVariant = LegadoTheme.colorScheme.outlineVariant
-                val popupHost = LocalHasMiuixPopupHost.current
-                val backdrop = LocalMiuixBarBackdrop.current
-                val glassOverlay = LocalAppGlassOverlay.current
-                SideEffect {
-                    miuixPrimary = mPrimary
-                    legadoPrimary = lPrimary
-                    legadoOutlineVariant = lOutlineVariant
-                    hasPopupHost = popupHost
-                    hasBackdrop = backdrop != null
-                    hasGlassOverlay = glassOverlay != null
-                }
-                ProvideColorSchemeOverride(
-                    lightColorScheme(primary = Color(0xFF1E88E5)),
-                    overrideIsDark = isDark.value,
-                ) {
-                    val overPrimary = MiuixTheme.colorScheme.primary
-                    SideEffect { overrideMiuixPrimary = overPrimary }
-                }
-            }
-        }
-
-        compose.runOnIdle {
-            assertEquals(Color.Black, miuixPrimary)
-            assertEquals(Color.Black, legadoPrimary)
-            assertEquals(Color.Black, legadoOutlineVariant)
-            assertEquals(Color.Black, overrideMiuixPrimary)
-            assertFalse(hasPopupHost)
-            assertFalse(hasBackdrop)
-            assertFalse(hasGlassOverlay)
-        }
-
-        compose.runOnIdle {
-            isDark.value = true
-            eInkGlobal.value = false // appTheme = "4" 单独开启电纸书主题
-        }
-        compose.runOnIdle {
-            assertEquals(Color.White, miuixPrimary)
-            assertEquals(Color.White, legadoPrimary)
-            assertEquals(Color.White, overrideMiuixPrimary)
-            assertFalse(hasPopupHost)
-            assertFalse(hasBackdrop)
-            assertFalse(hasGlassOverlay)
-        }
-    }
 }

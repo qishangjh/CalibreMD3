@@ -5,23 +5,16 @@ import org.junit.Test
 
 class ComposeEngineTest {
     @Test
-    fun persistedStylesPreserveCaseInsensitiveMiuixSelection() {
-        listOf("miuix", "Miuix", "MIUIX").forEach { value ->
-            assertEquals(value, ComposeEngine.Miuix, ThemeResolver.resolveComposeEngine(value))
-        }
-    }
-
-    @Test
-    fun missingOrUnknownStylesKeepTheMaterialFallback() {
-        listOf("material", "Material", "", "unknown", " miuix ").forEach { value ->
+    fun legacyAndUnknownStylesKeepTheMaterialFallback() {
+        listOf(
+            "material", "Material", "",
+            // 已从选择列表移除的历史引擎值（含大小写变体）一律回落 Material
+            "miuix", "Miuix", "MIUIX",
+            "mochi", "Mochi", "MOCHI",
+            "oxygen", "Oxygen", "OXYGEN",
+            "unknown", " miuix ",
+        ).forEach { value ->
             assertEquals(value, ComposeEngine.Material, ThemeResolver.resolveComposeEngine(value))
-        }
-    }
-
-    @Test
-    fun persistedMochiStyleIsCaseInsensitive() {
-        listOf("mochi", "Mochi", "MOCHI").forEach { value ->
-            assertEquals(value, ComposeEngine.Mochi, ThemeResolver.resolveComposeEngine(value))
         }
     }
 }

@@ -20,7 +20,7 @@ import java.io.File
  * `AppActionMenu(anchor = Row)`（见 `ReplaceRuleItemMenuContractTest`），因为 `dropdownContent`
  * 只能收编弹层容器、行仍是自绘的 `RoundDropdownMenuItem`，拿不到各引擎原生行。
  *
- * 静态断言不证明四引擎弹层落点（玻璃锚点由 `MochiOverlaysAndBarsTest` 覆盖）与 TalkBack。
+ * 静态断言不证明各引擎弹层落点与 TalkBack 无障碍行为。
  */
 class SelectionItemCardMenuContractTest {
 

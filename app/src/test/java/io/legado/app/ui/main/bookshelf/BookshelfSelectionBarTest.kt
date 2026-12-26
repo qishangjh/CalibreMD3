@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.domain.model.PrivateAccessState
@@ -57,7 +58,7 @@ class BookshelfSelectionBarTest {
         compose.setContent {
             AppTheme(
                 AppUiConfiguration(
-                    appShell = AppShellSettings(composeEngine = "oxygen"),
+                    appShell = AppShellSettings(composeEngine = "material"),
                     theme = ThemeSettings(useFlexibleTopAppBar = false),
                 ),
                 applyBackground = false,
@@ -94,8 +95,17 @@ class BookshelfSelectionBarTest {
         val exit = button(R.string.cancel_select)
         val selectAll = button(R.string.select_all)
         val download = button(R.string.action_download)
+        // 标题左留白随引擎走 Material 默认值，不再断言已移除 Oxygen 引擎的 20dp；
+        // 这里只校验进入/退出编辑模式时标题位置保持对齐、不抖动。
+        var titleInset: Dp? = null
         fun assertTitleInset() {
-            assertEquals(20.dp, title.getUnclippedBoundsInRoot().left - root.getUnclippedBoundsInRoot().left)
+            val inset = title.getUnclippedBoundsInRoot().left - root.getUnclippedBoundsInRoot().left
+            if (titleInset == null) {
+                assertTrue("标题应有左侧留白，实际 $inset", inset > 0.dp)
+                titleInset = inset
+            } else {
+                assertEquals(titleInset!!.value, inset.value, 0.5f)
+            }
         }
 
         assertTitleInset()

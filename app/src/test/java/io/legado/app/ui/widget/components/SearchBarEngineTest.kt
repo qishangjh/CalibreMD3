@@ -2,7 +2,6 @@ package io.legado.app.ui.widget.components
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -28,9 +26,7 @@ import io.legado.app.domain.model.settings.AppShellSettings
 import io.legado.app.domain.model.settings.AppUiConfiguration
 import io.legado.app.ui.theme.AppTheme
 import io.legado.app.ui.widget.components.coui.AppCouiSearchBar
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,64 +43,6 @@ import splitties.init.injectAsAppCtx
 @LooperMode(LooperMode.Mode.PAUSED)
 class SearchBarEngineTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test
-    fun oxygenCentersHintAndInputAndSubmitsCurrentText() {
-        val query = mutableStateOf("")
-        var submitted: String? = null
-        setContent("oxygen") {
-            SearchBar(
-                modifier = Modifier.width(320.dp).testTag("search-bar"),
-                query = query.value,
-                onQueryChange = { query.value = it },
-                onSearch = { submitted = it },
-                placeholder = "Find books",
-                autoFocus = false,
-                leadingIcon = { Box(Modifier.size(20.dp).testTag("leading")) },
-            )
-        }
-        val iconBounds = compose.onNodeWithTag("leading").getUnclippedBoundsInRoot()
-        val hintBounds = compose.onNodeWithText("Find books", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val field = compose.onNode(hasSetTextAction())
-        val inputBounds = field.getUnclippedBoundsInRoot()
-        val barBounds = compose.onNodeWithTag("search-bar").getUnclippedBoundsInRoot()
-        assertEquals(48.dp, barBounds.bottom - barBounds.top - 4.dp)
-        val surfaceCenter = (barBounds.top + barBounds.bottom - 4.dp) / 2
-        assertEquals(surfaceCenter, (iconBounds.top + iconBounds.bottom) / 2)
-        assertEquals(surfaceCenter.value, ((hintBounds.top + hintBounds.bottom) / 2).value, 1f)
-        assertEquals(surfaceCenter.value, ((inputBounds.top + inputBounds.bottom) / 2).value, 1f)
-
-        field.performTextInput("Ocean")
-        field.performImeAction()
-        compose.runOnIdle { assertEquals("Ocean", submitted) }
-    }
-
-    @Test
-    fun oxygenSearchMatchesTheHostMaterialFieldHeightAndInsets() {
-        setContent("material") {
-            Column(Modifier.width(320.dp)) {
-                Column(Modifier.testTag("material-search")) {
-                    SearchBar(query = "", onQueryChange = {}, placeholder = "Material hint", autoFocus = false)
-                }
-                AppTheme(
-                    AppUiConfiguration(appShell = AppShellSettings(composeEngine = "oxygen")),
-                    applyBackground = false,
-                ) {
-                    Column(Modifier.testTag("oxygen-search")) {
-                        SearchBar(query = "", onQueryChange = {}, placeholder = "Oxygen hint", autoFocus = false)
-                    }
-                }
-            }
-        }
-        val material = compose.onNodeWithTag("material-search").getUnclippedBoundsInRoot()
-        val oxygen = compose.onNodeWithTag("oxygen-search").getUnclippedBoundsInRoot()
-        assertEquals(material.bottom - material.top, oxygen.bottom - oxygen.top)
-
-        val materialHint = compose.onNodeWithText("Material hint", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val oxygenHint = compose.onNodeWithText("Oxygen hint", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val startInsetDifference = (materialHint.left - material.left) - (oxygenHint.left - oxygen.left)
-        assertTrue("Search text inset difference was $startInsetDifference", abs(startInsetDifference.value) <= 4f)
-    }
 
     @Test
     @Config(sdk = [33])
