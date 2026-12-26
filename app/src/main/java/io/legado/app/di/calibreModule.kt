@@ -22,6 +22,7 @@ import io.legado.app.data.source.calibre.OneDriveBlobStore
 import io.legado.app.data.source.calibre.OneDriveDefaults
 import io.legado.app.data.source.calibre.OneDriveTokenStore
 import io.legado.app.feature.calibre.CalibreViewModel
+import io.legado.app.feature.library.LibraryAddViewModel
 import io.legado.app.feature.library.LibraryHomeViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModelOf
@@ -80,4 +81,5 @@ val calibreModule = module {
     single { CalibreSourceManager(store = get(), secrets = get(), factory = get()) }
     viewModelOf(::CalibreViewModel)
     viewModelOf(::LibraryHomeViewModel)
+    viewModelOf(::LibraryAddViewModel)
 }

@@ -116,3 +116,14 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `feature/explore/ExploreMainRoute.kt` | 两处 fallback 顶栏标题改为「书库 ▾」并传 `onTitleClick` |
 | `feature/calibre/CalibreScreen.kt` | `embedded` 且无主壳顶栏时自绘 `GlassMediumFlexibleTopAppBar`（书库 ▾ + 只读副标题 + 刷新）再放内容 |
 
+## M5-D · 添加书库面板、OneDrive 登录入口与改名（2026-12-26）
+
+| 文件 | 改动 |
+|---|---|
+| `feature/library/LibraryHomeRoute.kt` | 切换书库弹层「＋ 添加书库」不再跳旧页，改为打开应用内添加书库面板：来源选择（OneDrive / WebDAV / Content Server / OPDS）→ 表单 / OneDrive 设备码登录对话框；弹层内容加 `verticalScroll` 防按钮被 80% 高度裁掉；书库行内支持删除 |
+| `feature/library/LibraryAddContract.kt`、`LibraryAddViewModel.kt`（新增） | 添加书库专用 ViewModel：OneDrive（未授权时自动设备码登录 → 添加）、WebDAV、Content Server、OPDS；与 CalibreViewModel 解耦，打开面板时不自动刷新默认书库 |
+| `feature/library/LibraryHomeViewModel.kt` | `Select` 以管理器来源为准并同步 `sources.select(id)`；新增 `Remove` |
+| `di/calibreModule.kt` | 注册 `LibraryAddViewModel` |
+| `ui/main/MainScreen.kt` | 移除 `LibraryHomeRoute` 的 `onManageLibraries` 参数 |
+| `res/values*/strings.xml`、`res/values-zh-rCN` 等 + `src/debug/res/*` | `app_name` 改为 `KUreader` / 简中「酷阅」/ 繁中「酷閱」；debug 覆盖资源同步（原来 debug 是 `legado·D` / `阅读·D`） |
+

@@ -25,4 +25,5 @@ data class LibraryHomeUiState(
 
 sealed interface LibraryHomeIntent {
     data class Select(val id: String) : LibraryHomeIntent
+    data class Remove(val id: String) : LibraryHomeIntent
 }

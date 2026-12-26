@@ -892,7 +892,6 @@ fun MainScreen(
                                     onOpenEdit = onNavigateToBookSourceEdit,
                                     onOpenSearch = onNavigateToScopedSearch,
                                     onOpenBook = onOpenCalibreBook,
-                                    onManageLibraries = onNavigateToCalibre,
                                 )
                             MainDestination.Rss -> RssRouteScreen(
                                 onOpenSort = { sourceUrl, sortUrl, key ->
