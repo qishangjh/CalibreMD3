@@ -28,6 +28,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -37,9 +38,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PAGE_SIZE = 80
 private const val MAX_SOURCE_CANDIDATES = 30
+private const val QUERY_DEBOUNCE_MS = 300L
 
 /** 书库页状态宿主：经来源管理器与 Gateway 访问书库，不直连 DAO/网络。 */
 class CalibreViewModel(
@@ -58,7 +61,10 @@ class CalibreViewModel(
 
     private var filter = defaultFilter()
     private var loadJob: Job? = null
+    private var searchJob: Job? = null
     private var loadGeneration = 0
+    /** loadMore 的原子抢占标记，避免重复 append 同一 offset。 */
+    private val loadingMoreClaim = AtomicBoolean(false)
     private var sourceMutationJob: Job? = null
     private var authJob: Job? = null
     private var sourceSearchJob: Job? = null
@@ -82,7 +88,7 @@ class CalibreViewModel(
             is CalibreIntent.QueryChanged -> {
                 filter = filter.copy(query = intent.value, offset = 0)
                 _uiState.update { it.copy(query = intent.value) }
-                loadFirstPage()
+                scheduleQueryLoad()
             }
             is CalibreIntent.FilterChanged -> {
                 filter = filter.copy(
@@ -701,53 +707,81 @@ class CalibreViewModel(
         }
     }
 
-    private fun loadFirstPage() {
+    /** 搜索输入去抖：立即作废在途结果（gen 递增），停顿 300ms 后才查首屏。 */
+    private fun scheduleQueryLoad() {
         val gen = ++loadGeneration
         loadJob?.cancel()
-        loadJob = viewModelScope.launch {
-            updateIfCurrent(gen) { it.copy(loading = true, errorMessage = null) }
-            try {
-                val page = withContext(Dispatchers.IO) {
-                    val runtime = sources.activeRuntime() ?: return@withContext null
-                    runtime.gateway.books(filter.copy(offset = 0))
-                }
-                if (page == null) {
-                    updateIfCurrent(gen) { it.copy(loading = false) }
-                    return@launch
-                }
-                updateIfCurrent(gen) {
-                    it.copy(
-                        books = page.books.map(::toUiItem).toImmutableList(),
-                        total = page.total,
-                        facets = page.facets.toUi(),
-                        loading = false,
-                        refreshing = false,
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: OneDriveAuthRequiredException) {
-                updateIfCurrent(gen) { it.copy(loading = false, refreshing = false) }
-                if (gen == loadGeneration) beginOneDriveAuth()
-            } catch (e: SourceAuthRequiredException) {
-                updateIfCurrent(gen) {
-                    it.copy(loading = false, refreshing = false, errorMessage = "认证失败，请检查来源的账号和密码")
-                }
-            } catch (e: Exception) {
-                updateIfCurrent(gen) {
-                    it.copy(loading = false, refreshing = false, errorMessage = e.localizedMessage)
-                }
+        loadJob = null
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(QUERY_DEBOUNCE_MS)
+            if (gen != loadGeneration) return@launch
+            loadJob = launchFirstPage(gen)
+        }
+    }
+
+    private fun loadFirstPage() {
+        searchJob?.cancel()
+        searchJob = null
+        val gen = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = launchFirstPage(gen)
+    }
+
+    private fun launchFirstPage(gen: Int): Job = viewModelScope.launch {
+        updateIfCurrent(gen) { it.copy(loading = true, errorMessage = null) }
+        try {
+            val page = withContext(Dispatchers.IO) {
+                val runtime = sources.activeRuntime() ?: return@withContext null
+                runtime.gateway.books(filter.copy(offset = 0))
+            }
+            if (page == null) {
+                updateIfCurrent(gen) { it.copy(loading = false, loadingMore = false) }
+                return@launch
+            }
+            updateIfCurrent(gen) {
+                it.copy(
+                    books = page.books.map(::toUiItem).toImmutableList(),
+                    total = page.total,
+                    facets = page.facets.toUi(),
+                    loading = false,
+                    loadingMore = false,
+                    refreshing = false,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OneDriveAuthRequiredException) {
+            updateIfCurrent(gen) { it.copy(loading = false, loadingMore = false, refreshing = false) }
+            if (gen == loadGeneration) beginOneDriveAuth()
+        } catch (e: SourceAuthRequiredException) {
+            updateIfCurrent(gen) {
+                it.copy(
+                    loading = false,
+                    loadingMore = false,
+                    refreshing = false,
+                    errorMessage = "认证失败，请检查来源的账号和密码",
+                )
+            }
+        } catch (e: Exception) {
+            updateIfCurrent(gen) {
+                it.copy(loading = false, loadingMore = false, refreshing = false, errorMessage = e.localizedMessage)
             }
         }
     }
 
     private fun loadMore() {
+        // 只对 loadingMore 做原子抢占，避免整表 equals 比较与重复 append
+        if (!loadingMoreClaim.compareAndSet(false, true)) return
         val state = _uiState.value
-        if (state.loading || state.loadingMore || state.books.size >= state.total) return
+        if (state.loading || state.loadingMore || state.books.size >= state.total) {
+            loadingMoreClaim.set(false)
+            return
+        }
         val gen = loadGeneration
         val offset = state.books.size
+        _uiState.update { it.copy(loadingMore = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(loadingMore = true) }
             try {
                 val page = withContext(Dispatchers.IO) {
                     val runtime = sources.activeRuntime() ?: return@withContext null
@@ -758,8 +792,10 @@ class CalibreViewModel(
                     return@launch
                 }
                 updateIfCurrent(gen) { current ->
+                    val existingIds = current.books.mapTo(HashSet()) { it.id }
+                    val appended = page.books.map(::toUiItem).filter { it.id !in existingIds }
                     current.copy(
-                        books = (current.books + page.books.map(::toUiItem)).toImmutableList(),
+                        books = (current.books + appended).toImmutableList(),
                         total = page.total,
                         loadingMore = false,
                     )
@@ -773,6 +809,8 @@ class CalibreViewModel(
                 updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = "认证失败，请检查来源的账号和密码") }
             } catch (e: Exception) {
                 updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = e.localizedMessage) }
+            } finally {
+                loadingMoreClaim.set(false)
             }
         }
     }
