@@ -120,6 +120,19 @@ class LibraryAddViewModel(
 
     private fun startOneDrive() {
         if (authJob?.isActive == true || browseJob?.isActive == true) return
+        val accessMode = BuildConfig.CALIBRE_ONEDRIVE_ACCESS_MODE
+        if (accessMode == OneDriveDefaults.ACCESS_FULL && BuildConfig.CALIBRE_ONEDRIVE_CLIENT_ID.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    page = AddLibraryPage.ONEDRIVE,
+                    busy = false,
+                    status = null,
+                    auth = null,
+                    errorMessage = "全盘访问需要自己的 Entra 应用：请配置 CALIBRE_ONEDRIVE_CLIENT_ID 后重新打包",
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 page = AddLibraryPage.ONEDRIVE,

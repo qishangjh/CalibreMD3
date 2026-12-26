@@ -30,7 +30,10 @@ import org.koin.dsl.module
 
 /** CalibreMD3 挂载点 1：书库来源配置、工厂与各协议适配器绑定。 */
 val calibreModule = module {
-    single<OneDriveTokenStore> { AndroidOneDriveTokenStore(androidContext()) }
+    single<OneDriveTokenStore> {
+        val suffix = if (BuildConfig.CALIBRE_ONEDRIVE_ACCESS_MODE == OneDriveDefaults.ACCESS_FULL) "_full" else ""
+        AndroidOneDriveTokenStore(androidContext(), suffix)
+    }
     single<HttpTransport> { OkHttpTransport() }
     single<LibrarySourceStore> { DataStoreLibrarySourceStore(androidContext()) }
     single<LibrarySelectionStore> { DataStoreLibrarySelectionStore(androidContext()) }

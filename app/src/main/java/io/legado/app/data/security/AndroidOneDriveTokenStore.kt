@@ -18,12 +18,17 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** 使用 Android Keystore AES-GCM 加密保存 OneDrive 令牌，禁止明文落盘。 */
-class AndroidOneDriveTokenStore(context: Context) : OneDriveTokenStore {
+class AndroidOneDriveTokenStore(
+    context: Context,
+    /** 不同权限模式（AppFolder / 全盘）使用不同存储键，切换后强制重新授权。 */
+    keySuffix: String = "",
+) : OneDriveTokenStore {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val tokenKey = KEY_TOKEN + keySuffix
 
     override suspend fun load(): OneDriveToken? = withContext(Dispatchers.IO) {
-        val encoded = prefs.getString(KEY_TOKEN, null) ?: return@withContext null
+        val encoded = prefs.getString(tokenKey, null) ?: return@withContext null
         runCatching {
             val payload = Base64.getDecoder().decode(encoded)
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -42,12 +47,12 @@ class AndroidOneDriveTokenStore(context: Context) : OneDriveTokenStore {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val payload = cipher.iv + cipher.doFinal(plain)
-        prefs.edit().putString(KEY_TOKEN, Base64.getEncoder().encodeToString(payload)).commit()
+        prefs.edit().putString(tokenKey, Base64.getEncoder().encodeToString(payload)).commit()
         Unit
     }
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
-        prefs.edit().remove(KEY_TOKEN).commit()
+        prefs.edit().remove(tokenKey).commit()
         Unit
     }
 
