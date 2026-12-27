@@ -33,8 +33,10 @@ val versionMajor = versionProps["VERSION_MAJOR"]?.toString()?.toInt() ?: 0
 val versionMinor = versionProps["VERSION_MINOR"]?.toString()?.toInt() ?: 0
 val versionPatch = versionProps["VERSION_PATCH"]?.toString()?.toInt() ?: 0
 val versionSuffix = versionProps["VERSION_SUFFIX"]?.toString()?.toIntOrNull() ?: 0
+// 正式版的字母修订号（如 1.1.1227a）；PATCH 仍保持整数，字母只拼在版本名里。
+val versionLetter = versionProps["VERSION_LETTER"]?.toString()?.trim().orEmpty()
 val appName = "legado"
-val projectVersionName = "$versionMajor.$versionMinor.$versionPatch${if (versionSuffix > 0) "-beta" else ""}"
+val projectVersionName = "$versionMajor.$versionMinor.$versionPatch$versionLetter${if (versionSuffix > 0) "-beta.$versionSuffix" else ""}"
 val enableAbiSplits = providers.gradleProperty("enableAbiSplits")
     .map(String::toBoolean)
     .getOrElse(true)

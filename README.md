@@ -9,7 +9,7 @@
   <a href="https://github.com/qishangjh/CalibreMD3/releases"><img src="https://img.shields.io/github/downloads/qishangjh/CalibreMD3/total" alt="Downloads"></a>
   <a href="https://github.com/qishangjh/CalibreMD3/blob/main/LICENSE"><img src="https://img.shields.io/github/license/qishangjh/CalibreMD3" alt="License"></a>
   <img src="https://img.shields.io/badge/平台-Android%208.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/状态-1.1-green" alt="1.1">
+  <img src="https://img.shields.io/badge/状态-1.1.1227a-green" alt="1.1.1227a">
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 - **本地阅读**：下载后沿用 Legado 的本地书籍与阅读流程；阅读进度、书签等数据保存在客户端，不回写 Calibre。
 - **多来源入口**：将不同的 Calibre 书库来源集中在「书库」页面中管理。
 
-> **项目状态：1.1 正式版。** 核心书库浏览、来源连接、按格式下载和阅读闭环已稳定可用；仍有未完成能力，请查看[已知限制](#当前状态与已知限制)和 [GitHub Releases](https://github.com/qishangjh/CalibreMD3/releases) 中每个版本的说明。
+> **项目状态：1.1.1227a 正式版。** 核心书库浏览、来源连接、按格式下载和阅读闭环已稳定可用；仍有未完成能力，请查看[已知限制](#当前状态与已知限制)和 [GitHub Releases](https://github.com/qishangjh/CalibreMD3/releases) 中每个版本的说明。
 
 ## 功能一览
 
@@ -108,10 +108,11 @@
 
 | 安装包 | 适用场景 |
 |---|---|
-| legado-1.1.1227-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（ARM64） |
-| legado-1.1.1227-core-universal.apk | 不确定设备 ABI，或需要通用安装包时使用 |
+| legado-1.1.1227a-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（64 位精简，约 22 MB） |
+| legado-1.1.1227a-core-universal.apk | 通用架构，含 64/32 位，不确定设备 ABI 时使用（约 28 MB） |
+| legado-1.1.1227a-comic-arm64-v8a.apk | 漫画增强版 64 位，内置本地 OCR / 擦字 / 气泡检测（约 70 MB） |
 
-安装包为 **正式签名构建**（Release 变体 + R8），不是 Google Play 正式发行包；`comic` 后缀为漫画增强版（内置本地 OCR/擦除/气泡检测）。**从早期 debug 签名 Beta 升级的用户**：旧 Beta 包名为 `io.legato.kazusa.calibre.debug`，与新版 `io.github.qishangjh.kureader` 不同，两者可以并存安装、不强制卸载；但旧版里的书架、阅读进度与设置不会自动带过去，可在旧版「设置 → 备份」导出后在新版恢复，或重新添加书库来源。
+安装包为 **正式签名构建**（Release 变体 + R8，签名证书 SHA-256 前缀 `3fe61ddc`），不是 Google Play 正式发行包。core 为基础包，不含本地推理运行时；云端 OCR、AI 识图/翻译可用。core 与 comic 共用包名 `io.github.qishangjh.kureader`，**两者互斥覆盖安装，只能保留一个变体**；从其中一个切换到另一个会覆盖原应用，同包名下的书架与阅读数据可沿用。**从早期 debug 签名 Beta 升级的用户**：旧 Beta 包名为 `io.legato.kazusa.calibre.debug`，与新版 `io.github.qishangjh.kureader` 不同，两者可以并存安装、不强制卸载；但旧版里的书架、阅读进度与设置不会自动带过去，可在旧版「设置 → 备份」导出后在新版恢复，或重新添加书库来源。
 
 - 最低系统：Android 8.0（API 26）。
 - 应用包名：io.github.qishangjh.kureader（Debug 构建为 io.github.qishangjh.kureader.debug，可与旧 Beta 包并存）。
@@ -272,7 +273,7 @@ Windows PowerShell 可使用 gradlew.bat，并将相同参数传入：
 app/build/outputs/apk/appCore/debug/
 ~~~
 
-默认 ABI 分包会生成 ARM64、ARMv7 和 Universal 等产物。实际文件名以构建结果为准。
+默认 ABI 分包会生成 ARM64、ARMv7 和 Universal 等产物；正式发布的产物清单以 Releases 页面为准。
 
 > Compose / Kotlin 编译可能需要较多内存。若构建过程中出现 OOM，可适当提高 Gradle JVM heap；仓库当前建议使用约 5.5 GB heap。不要在内存不足的机器上盲目增加并行 worker。
 
