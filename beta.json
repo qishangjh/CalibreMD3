@@ -1,0 +1,29 @@
+{
+  "tag_name": "kureader-beta-20261226",
+  "name": "酷阅 KUreader Beta 1.0.1",
+  "body": "酷阅（KUreader）Beta 1.0.1 版，基于 legado-with-MD3。\n\n**1.0.1-beta 本次更新（含修复）**\n- 版本号 3.26.34 → 1.0.1-beta\n- 修复：书库书籍加入书架后打不开（一直「加载数据中」）——根因是导入时改写了 originName，破坏了本地书籍的 EPUB 类型识别，现已修复\n- 修复：书库书籍加入书架后无标签——导入后回写 Calibre 标签（tags + 系列）到分类字段\n- 修复：夜间模式下详情页「已在书架 / 阅读记录 / 换源 / 格式」一排文字显示为黑色\n- 书库下载的正文现在保存到「设置 → 高级 → 书籍保存位置」所选的文件夹（未设置时回退缓存直导）\n- 应用图标背景统一纯白\n- 修复冷启动黑屏（Splash 白底 + 图标）\n- 关于界面品牌化（链接/描述/贡献者改为酷阅）\n- 搜索：标题完全匹配 > 前缀 > 包含，书库结果置顶、同级按加入时间倒序\n\n**主要功能**\n- 书库 Tab：顶栏标题随子书库切换，点 `▾` 切换或添加书库；支持 OneDrive（设备码登录，全盘访问）、WebDAV、Calibre 服务器、OPDS\n- 全局搜索内置「书库」书源：并行搜索所有已添加书库并标来源（书库 · 来源名），点击结果直达详情\n- 统一书籍详情页：书架 / 书源 / 书库书籍共用一套布局（已在书架 / 阅读记录 / 换源 / 格式 / 标签）\n- 书库书籍一本书多格式：按格式记录书架与阅读记录，可加入书架、继续阅读、移除本地记录\n- 速度与操作：下拉刷新、触底自动加载、快照先行（重启秒出）、封面并发限流与缓存、换源流式出候选\n- 应用图标：苹果女孩 Read Book（默认）/ 动物书筒两套；设置 → 外观 → 切换图标只保留这两项\n\n**安装说明**\n- 包名 `io.legato.kazusa.calibre.debug`，minSdk 26（Android 8.0+），debug 签名（v1+v2+v3）\n- 推荐 `arm64`；不确定架构用 `universal`\n- 若提示签名不一致，请先卸载旧包再安装；换图标后若桌面未刷新，卸载重装或重启桌面\n- 升级旧版后，之前已加入书架但打不开的书建议移除后重新加入（正文已改存到书籍保存位置）\n\n**已知限制**\n- 本地书籍详情「格式」仅展示、标签不可点（书库书籍可点标签筛选）\n- 尚未支持整库批量下载、后台同步；Google Drive / Dropbox / Box / FTP / SFTP / 无线设备未实现\n- 换源候选来自 legado 已启用书源的实时搜索",
+  "prerelease": true,
+  "created_at": "2026-12-26T08:04:03Z",
+  "assets": [
+    {
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/kureader-beta-20261226/KUreader-appCore-arm64-debug-signed.apk",
+      "content_type": "application/vnd.android.package-archive",
+      "created_at": "2026-12-26T12:48:15Z",
+      "download_count": 0,
+      "id": 946428117,
+      "name": "KUreader-appCore-arm64-debug-signed.apk",
+      "state": "uploaded",
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/946428117"
+    },
+    {
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/kureader-beta-20261226/KUreader-appCore-universal-debug-signed.apk",
+      "content_type": "application/vnd.android.package-archive",
+      "created_at": "2026-12-26T12:48:36Z",
+      "download_count": 0,
+      "id": 946430141,
+      "name": "KUreader-appCore-universal-debug-signed.apk",
+      "state": "uploaded",
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/946430141"
+    }
+  ]
+}
