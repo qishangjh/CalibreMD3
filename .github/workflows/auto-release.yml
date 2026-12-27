@@ -263,24 +263,6 @@ jobs:
           COMMIT_NUMBER: ${{ env.COMMIT_NUMBER_VAL }}
           APP_VERSION_NAME: ${{ env.VERSIONL }}
 
-      - name: Move Mapping Files
-        if: matrix.type == 'release'
-        run: |
-          echo "移动 mapping 相关文件"
-          MAPPING_DIR="${{ github.workspace }}/mapping"
-          mkdir -p "$MAPPING_DIR"
-          # 使用 find 代替 ls，避免参数列表过长
-          find ${{ github.workspace }}/app/build/outputs/mapping/ -name "missing_rules.txt" -exec mv {} "$MAPPING_DIR/missing_rules.txt" \;
-          find ${{ github.workspace }}/app/build/outputs/mapping/ -name "mapping.txt" -exec mv {} "$MAPPING_DIR/mapping.txt" \;
-
-      - name: Upload Missing Rules File To Artifact
-        if: matrix.type == 'release'
-        uses: actions/upload-artifact@v4
-        with:
-          name: legado.${{ env.product }}.${{ env.type }}.mapping.missing_rules
-          if-no-files-found: ignore
-          path: ${{ github.workspace }}/mapping/missing_rules.txt
-
       - name: Check Build production
         run: |
           echo "检查 APK 输出目录"
@@ -291,8 +273,7 @@ jobs:
             exit 1
           fi
 
-      # 发布清单只保留 3 APK + 1 mapping：core 的 universal/arm64-v8a、comic 的 arm64-v8a，
-      # 以及 core 的 R8 mapping；其余 ABI 与 comic mapping 不上传。
+      # 发布清单只保留 3 个 APK：core 的 universal/arm64-v8a、comic 的 arm64-v8a；其余 ABI 不上传。
       - name: Upload universal APK
         if: matrix.product == 'appCore'
         uses: actions/upload-artifact@v4
@@ -307,14 +288,6 @@ jobs:
           name: arm64-v8a-apk-${{ env.product }}-${{ env.type }}
           if-no-files-found: error
           path: app/build/outputs/apk/${{ env.product }}/${{ env.type }}/*arm64-v8a*.apk
-
-      - name: Upload Mapping File To Artifact
-        if: matrix.type == 'release' && matrix.product == 'appCore'
-        uses: actions/upload-artifact@v4
-        with:
-          name: legado.${{ env.product }}.${{ env.type }}.mapping
-          if-no-files-found: error
-          path: ${{ github.workspace }}/mapping/mapping.txt
 
       - name: Save release metadata
         if: matrix.type == 'release'
@@ -352,15 +325,7 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # 2. 仅下载 core 的 R8 mapping（崩溃堆栈还原）
-      - name: 下载 Mapping Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: 'legado.appCore.release.mapping'
-          path: mapping-artifacts
-          merge-multiple: false
-
-      # 3. 重命名逻辑
+      # 2. 重命名逻辑
       - name: 整理并重命名 APK 文件
         id: organize_apks
         run: |
@@ -372,14 +337,7 @@ jobs:
           fi
           cd artifacts
 
-          # 3.1 core 的 R8 mapping 统一命名为 mapping-appCore.txt
-          for dir in ../mapping-artifacts/*/; do
-            [[ -d "$dir" && -f "$dir/mapping.txt" ]] || continue
-            cp "$dir/mapping.txt" "mapping-appCore.txt"
-          done
-          [[ -f mapping-appCore.txt ]] || { echo "::error::缺少 core 的 mapping.txt"; exit 1; }
-
-          # 3.2 APK 名必须带上产品标记，应用内更新据此只挑自己那一份
+          # 2.1 APK 名必须带上产品标记，应用内更新据此只挑自己那一份
           shopt -s nullglob
           apk_count=0
           for f in *.apk; do
@@ -410,9 +368,7 @@ jobs:
 
           ls -l
 
-      #
-      # 获取 Commit 记录并格式化为 Release Body
-      #
+      # 3. 获取 Commit 记录并格式化为 Release Body
       - name: 获取 Commit 记录
         id: get_commits
         run: |
@@ -456,6 +412,7 @@ jobs:
 
           echo "Release Body 已生成。"
 
+      # 4. 创建 Tag
       - name: 创建 Tag
         run: |
           # 检查 Tag 是否已存在，避免重复创建
@@ -468,7 +425,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # 4. 创建 Release 并上传
+      # 5. 创建 Release 并上传
       - name: 创建 GitHub Release 并上传文件
         # v2 跑在 Node 20（已弃用），v3 起为 Node 24
         uses: softprops/action-gh-release@v3
@@ -487,7 +444,6 @@ jobs:
             artifacts/legado-${{ needs.prepare.outputs.versionL }}-core-universal.apk
             artifacts/legado-${{ needs.prepare.outputs.versionL }}-core-arm64-v8a.apk
             artifacts/legado-${{ needs.prepare.outputs.versionL }}-comic-arm64-v8a.apk
-            artifacts/mapping-appCore.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
