@@ -57,36 +57,37 @@ jobs:
         run: |
           sed -i '/maven.aliyun.com/d' settings.gradle
 
+      # 快门禁（PR 与 main 都跑）：编译主代码与单测、架构护栏、全量 JVM 单测。
+      # 不跑 lint / assembleDebug / androidTest 编译，避免 PR 反馈被拖到 35+ 分钟。
       # Reader semantic golden/contract/consumer/file tests are discovered by the
       # same unfiltered JVM task, preserving per-class Robolectric isolation.
       # 架构检查只跑一次，挂在 core job 上。
       # 依赖解析命中 Maven Central 限流（HTTP 429）时自动重试一次；真实编译/测试失败不重试。
-      - name: Run semantic compatibility, unit tests, lint, architecture check, and debug build
-        if: ${{ matrix.product == 'Core' }}
+      - name: Run fast gate (compile + architecture + unit tests)
         run: |
           chmod +x gradlew
           bash scripts/run-gradle-with-retry.sh ./gradlew \
+            compileApp${{ matrix.product }}DebugKotlin \
+            compileApp${{ matrix.product }}DebugUnitTestKotlin \
             testApp${{ matrix.product }}DebugUnitTest \
-            lintApp${{ matrix.product }}Debug \
-            verifyConfigArchitecture \
-            assembleApp${{ matrix.product }}Debug \
-            compileApp${{ matrix.product }}DebugAndroidTestKotlin \
+            $([ "${{ matrix.product }}" = "Core" ] && echo verifyConfigArchitecture) \
             --continue \
             --no-daemon \
-            --no-configuration-cache
+            --configuration-cache
 
-      - name: Run unit tests, lint and debug build
-        if: ${{ matrix.product == 'Comic' }}
+      # 慢门禁（仅 main push / 手动触发）：lint、debug dex 打包、androidTest 编译，
+      # 以及 core 的 Release/R8 冒烟（无签名属性也能验 R8，正式签名包由 Auto Build 产出）。
+      - name: Run full gate (lint + debug build + androidTest + R8 smoke)
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
-          chmod +x gradlew
           bash scripts/run-gradle-with-retry.sh ./gradlew \
-            testApp${{ matrix.product }}DebugUnitTest \
             lintApp${{ matrix.product }}Debug \
             assembleApp${{ matrix.product }}Debug \
             compileApp${{ matrix.product }}DebugAndroidTestKotlin \
+            $([ "${{ matrix.product }}" = "Core" ] && echo assembleAppCoreRelease) \
             --continue \
             --no-daemon \
-            --no-configuration-cache
+            --configuration-cache
 
       - name: Upload unit test reports
         if: ${{ always() }}

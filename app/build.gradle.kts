@@ -120,6 +120,11 @@ android {
         // 基数从 10000 提到 20000：测试分支（test/all-in-one，versionCode 19220）曾领先 main，
         // 基数过低会导致主干包无法覆盖安装旧测试包（INSTALL_FAILED_VERSION_DOWNGRADE）。
         versionCode = System.getenv("COMMIT_NUMBER")?.toInt()?.let { 20000 + it } ?: 32640
+        // 单调递增护栏：1.1.1227 正式版的 versionCode 为 29212，任何构建都不得低于此基线，
+        // 否则用户覆盖安装会报 INSTALL_FAILED_VERSION_DOWNGRADE（旧测试分支曾出现此问题）。
+        check((versionCode ?: 0) >= 29212) {
+            "versionCode=$versionCode 低于 1.1.1227 基线 29212，请检查 COMMIT_NUMBER 或版本基数"
+        }
         versionName = System.getenv("APP_VERSION_NAME") ?: projectVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
