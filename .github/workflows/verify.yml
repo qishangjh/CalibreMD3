@@ -1,5 +1,21 @@
 name: Verify
 
+# 门禁分层策略（目标：不降低发布质量，把 main push 的 Verify 耗时从 ~35 分钟压到 ~1 分钟，
+# 使「每次升级」总耗时只剩 Auto Build 必需的 Release/R8 + 3 ABI 构建约 19~24 分钟）：
+#
+# 1) 快门禁（fast gate，每次 PR / main push / 手动默认都跑，42~60 秒）：
+#    compile + 架构护栏 + 全量 JVM 单测（650 个测试源文件、约 1 分钟，性价比最高的质量防线）。
+#    发布包本身的 Release/R8 编译由 auto-release.yml 的 Auto Build 负责，与快门禁并行且必跑，
+#    因此 PR 与 main 合起来已经覆盖「编译 + 单测 + 架构 + R8 真实出包」。
+#
+# 2) 低频慢巡检（slow patrol，仅每周一 03:00 UTC / 北京时间 11:00 定时触发，
+#    或手动触发并勾选 full_gate=true 时执行，不阻塞每次发布）：
+#    lint（有 lint-baseline.xml 基线）+ compile*DebugAndroidTestKotlin（仅编译 21 个
+#    从不执行的 instrumentation 测试）。这两项对单次发布包的增量质量价值低，但耗时高。
+#
+# 3) 已从慢巡检中明确移除：
+#    - assembleApp*Debug：对发布零增量价值的 debug dex 打包；
+#    - assembleAppCoreRelease：与 Auto Build 的 Release/R8 构建重复，白白多花十几分钟。
 on:
   push:
     branches:
@@ -11,6 +27,15 @@ on:
     paths-ignore:
       - '**/modules/web/**'
   workflow_dispatch:
+    inputs:
+      full_gate:
+        description: '额外运行低频慢巡检（lint + androidTest 编译），默认关闭'
+        required: false
+        type: boolean
+        default: false
+  # 每周一 03:00 UTC（北京时间 11:00），做低频慢巡检，不阻塞发布链路
+  schedule:
+    - cron: '0 3 * * 1'
 
 permissions:
   contents: read
@@ -30,8 +55,9 @@ jobs:
     name: Verify (${{ matrix.label }})
     runs-on: ubuntu-latest
     # concurrency 放在 job 层：workflow 层的 concurrency 不保证能解析 matrix 上下文。
+    # 加入 event_name，避免每周定时巡检与 main push 的快门禁互相取消。
     concurrency:
-      group: verify-${{ github.workflow }}-${{ github.ref }}-${{ matrix.product }}
+      group: verify-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ matrix.product }}
       cancel-in-progress: true
     steps:
       - name: Checkout
@@ -57,8 +83,8 @@ jobs:
         run: |
           sed -i '/maven.aliyun.com/d' settings.gradle
 
-      # 快门禁（PR 与 main 都跑）：编译主代码与单测、架构护栏、全量 JVM 单测。
-      # 不跑 lint / assembleDebug / androidTest 编译，避免 PR 反馈被拖到 35+ 分钟。
+      # 快门禁（PR / main push / 手动默认，以及定时巡检时一并执行）：
+      # 编译主代码与单测、架构护栏、全量 JVM 单测（约 1 分钟）。
       # Reader semantic golden/contract/consumer/file tests are discovered by the
       # same unfiltered JVM task, preserving per-class Robolectric isolation.
       # 架构检查只跑一次，挂在 core job 上。
@@ -75,16 +101,16 @@ jobs:
             --no-daemon \
             --configuration-cache
 
-      # 慢门禁（仅 main push / 手动触发）：lint、debug dex 打包、androidTest 编译，
-      # 以及 core 的 Release/R8 冒烟（无签名属性也能验 R8，正式签名包由 Auto Build 产出）。
-      - name: Run full gate (lint + debug build + androidTest + R8 smoke)
-        if: ${{ github.event_name != 'pull_request' }}
+      # 低频慢巡检：仅 schedule 或手动勾选 full_gate=true 时执行，不阻塞 PR 与 main push。
+      # 只保留 lint（带 lint-baseline.xml 基线）与 androidTest 编译；
+      # 不再跑 assembleApp*Debug（对发布零增量价值）与 assembleAppCoreRelease（与 Auto Build 重复）。
+      # schedule 事件没有 inputs 上下文，inputs.full_gate 按 false 处理，条件可安全求值。
+      - name: Run periodic slow patrol (lint + androidTest compile)
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_gate == true) }}
         run: |
           bash scripts/run-gradle-with-retry.sh ./gradlew \
             lintApp${{ matrix.product }}Debug \
-            assembleApp${{ matrix.product }}Debug \
             compileApp${{ matrix.product }}DebugAndroidTestKotlin \
-            $([ "${{ matrix.product }}" = "Core" ] && echo assembleAppCoreRelease) \
             --continue \
             --no-daemon \
             --configuration-cache
@@ -99,6 +125,7 @@ jobs:
             app/build/test-results/testApp${{ matrix.product }}DebugUnitTest/**
             app/build/reports/tests/testApp${{ matrix.product }}DebugUnitTest/**
 
+      # 快门禁不产生 lint 报告，故保留 if-no-files-found: warn
       - name: Upload lint reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
