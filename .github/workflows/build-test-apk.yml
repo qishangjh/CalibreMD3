@@ -85,7 +85,7 @@ jobs:
           PRODUCT_CAP=$(echo "$PRODUCT" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
           # 必须带 -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access，否则 OneDrive 只能看应用专属目录。
           # 依赖解析命中 Maven Central 限流（HTTP 429）时自动重试一次；真实编译失败不重试。
-          bash scripts/run-gradle-with-retry.sh ./gradlew assemble${PRODUCT_CAP}Debug -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access -PenableAbiSplits=false --no-configuration-cache
+          bash scripts/run-gradle-with-retry.sh ./gradlew assemble${PRODUCT_CAP}Debug -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access -PenableAbiSplits=false --configuration-cache
         env:
           COMMIT_NUMBER: ${{ github.run_number }}
 
