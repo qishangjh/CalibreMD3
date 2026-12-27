@@ -276,14 +276,14 @@ jobs:
       # 发布清单只保留 3 个 APK：core 的 universal/arm64-v8a、comic 的 arm64-v8a；其余 ABI 不上传。
       - name: Upload universal APK
         if: matrix.product == 'appCore'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: universal-apk-${{ env.product }}-${{ env.type }}
           if-no-files-found: error
           path: app/build/outputs/apk/${{ env.product }}/${{ env.type }}/*universal*.apk
 
       - name: Upload arm64-v8a APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: arm64-v8a-apk-${{ env.product }}-${{ env.type }}
           if-no-files-found: error
@@ -300,7 +300,7 @@ jobs:
 
       - name: Upload Release Metadata
         if: matrix.type == 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-metadata
           if-no-files-found: error

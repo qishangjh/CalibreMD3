@@ -117,7 +117,7 @@ jobs:
 
       - name: Upload unit test reports
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verify-unit-test-reports-${{ matrix.label }}
           if-no-files-found: warn
@@ -128,7 +128,7 @@ jobs:
       # 快门禁不产生 lint 报告，故保留 if-no-files-found: warn
       - name: Upload lint reports
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verify-lint-reports-${{ matrix.label }}
           if-no-files-found: warn
