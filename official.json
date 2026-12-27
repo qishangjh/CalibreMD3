@@ -1,89 +1,49 @@
 {
-  "tag_name": "1.1.1227",
-  "name": "Release 1.1.1227",
-  "body": "## 酷阅 KUreader 1.1.1227 正式版\n\n这是 KUreader 的首个正式版（1.1 系列），基于 Beta 1.0.1 收口，包含正式签名、OneDrive 全盘访问、书库性能与界面优化，以及完整的中英文说明。\n\n### 主要变化\n\n- **正式签名与发布配置**：applicationId 统一为 `io.github.qishangjh.kureader`，Release 变体使用正式签名密钥分发；versionCode 基数提升至 20000，可直接覆盖安装此前的测试包（19220）。\n- **OneDrive 全盘访问**：编译期启用 `CALIBRE_ONEDRIVE_ACCESS_MODE=full-access`，登录后可选整个 OneDrive 书库，而非仅应用专属目录。升级后需重新完成一次 OneDrive 设备码登录。\n- **书库网格卡片**：封面下方由「书名 + 作者」两行合并为单行「书名：作者」（作者为空时只显示书名）。\n- **书库性能（两批优化）**：cTag/size 判变更跳过重复下载、刷新可取消与合并、搜索去抖、翻页原子化；facets/total 按快照缓存、封面降采样 + 字节预算 LRU + 磁盘限额，显著降低重复流量与封面内存峰值。\n- **稳定性与门禁**：修复 `MainNavigator` 缺失 Calibre 路由分支；清理 73 个已移除主题的过时测试，修复单元测试 Compose 委托 import，Verify（core + comic）全部通过。\n- **文档**：新增 `README_EN.md`，中文 README 状态更新为 1.1 正式版，下载说明同步为 1.1.1227。\n\n### 下载\n\n| 产品 | 说明 | 文件 |\n|---|---|---|\n| core（推荐） | 基础版，不含本地 OCR/阅读引擎，体积更小 | `legado-1.1.1227-core-universal.apk`（通用）/ `arm64-v8a` / `armeabi-v7a` |\n| comic | 漫画增强版，内置本地 OCR/擦除/气泡检测 | `legado-1.1.1227-comic-universal.apk` / `arm64-v8a` / `armeabi-v7a` |\n\n- 包名：`io.github.qishangjh.kureader`\n- versionName：`1.1.1227` · versionCode：`29212`\n- 签名证书 SHA-256：`3fe61ddc28e00536ac638624eaab2ebeeb44903a6ffc84a55bfe868daf8d1b57`\n\n### 已知限制\n\n下载任务中心（进度/取消/续传）、正文增量同步、KOSync 等能力尚未实现，详见 README「当前状态与已知限制」。\n",
+  "tag_name": "1.1.1227a",
+  "name": "Release 1.1.1227a",
+  "body": "## 酷阅 KUreader 1.1.1227a（精选发布包）\n\n基于 **1.1.1227** 正式版的精选分发：功能与 1.1.1227 完全一致，仅保留以下 3 个常用安装包，去掉其余 5 个变体包与 comic 符号文件。\n\n### 下载\n\n| 安装包 | 体积 | 适用场景 |\n|---|---|---|\n| `legado-1.1.1227a-core-universal.apk` | 28 MB | 通用包，一个包适配所有 Android 8.0+ 设备（含 64 位与 32 位） |\n| `legado-1.1.1227a-core-arm64-v8a.apk` | 22 MB | 64 位现代手机，体积更小的 core 基础版 |\n| `legado-1.1.1227a-comic-arm64-v8a.apk` | 70 MB | 漫画增强版（内置本地 OCR/擦除/气泡检测），仅 64 位 |\n\n另有 `mapping-appCore.txt`（core R8 崩溃还原符号，非安装包）。\n\n- core 与 comic 共用同一包名，属于互斥覆盖安装关系，不能同时安装。\n- 已取消：core-armeabi-v7a、comic-universal、comic-armeabi-v7a、mapping-appComic.txt。\n\n### 版本与安装说明\n\n- 包名：`io.github.qishangjh.kureader`\n- APK 内部 versionName：`1.1.1227`，versionCode：`29212`（与 1.1.1227 相同，同签名同包名，可直接覆盖安装；应用内更新不会提示升级到本版本，请手动下载）\n- 签名证书 SHA-256：`3fe61ddc28e00536ac638624eaab2ebeeb44903a6ffc84a55bfe868daf8d1b57`\n- OneDrive 全盘访问（`full-access`）已编入；若升级自更早的测试版，需重新完成一次 OneDrive 设备码登录。\n",
   "prerelease": false,
-  "created_at": "2026-12-26T20:52:58Z",
+  "created_at": "2026-12-27T02:50:05Z",
   "assets": [
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-comic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-comic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:28Z",
+      "created_at": "2026-12-27T03:29:42Z",
       "download_count": 0,
-      "id": 949478166,
-      "name": "legado-1.1.1227-comic-arm64-v8a.apk",
+      "id": 950083647,
+      "name": "legado-1.1.1227a-comic-arm64-v8a.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478166"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083647"
     },
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-comic-armeabi-v7a.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-core-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:28Z",
+      "created_at": "2026-12-27T03:29:42Z",
       "download_count": 0,
-      "id": 949478169,
-      "name": "legado-1.1.1227-comic-armeabi-v7a.apk",
+      "id": 950083645,
+      "name": "legado-1.1.1227a-core-arm64-v8a.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478169"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083645"
     },
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-comic-universal.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-core-universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:28Z",
+      "created_at": "2026-12-27T03:29:42Z",
       "download_count": 0,
-      "id": 949478164,
-      "name": "legado-1.1.1227-comic-universal.apk",
+      "id": 950083644,
+      "name": "legado-1.1.1227a-core-universal.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478164"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083644"
     },
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-core-arm64-v8a.apk",
-      "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:28Z",
-      "download_count": 0,
-      "id": 949478163,
-      "name": "legado-1.1.1227-core-arm64-v8a.apk",
-      "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478163"
-    },
-    {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-core-armeabi-v7a.apk",
-      "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:28Z",
-      "download_count": 0,
-      "id": 949478168,
-      "name": "legado-1.1.1227-core-armeabi-v7a.apk",
-      "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478168"
-    },
-    {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/legado-1.1.1227-core-universal.apk",
-      "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T00:44:37Z",
-      "download_count": 0,
-      "id": 949478677,
-      "name": "legado-1.1.1227-core-universal.apk",
-      "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949478677"
-    },
-    {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/mapping-appComic.txt",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/mapping-appCore.txt",
       "content_type": "text/plain; charset=utf-8",
-      "created_at": "2026-12-27T00:44:45Z",
+      "created_at": "2026-12-27T03:29:42Z",
       "download_count": 0,
-      "id": 949479167,
-      "name": "mapping-appComic.txt",
-      "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949479167"
-    },
-    {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227/mapping-appCore.txt",
-      "content_type": "text/plain; charset=utf-8",
-      "created_at": "2026-12-27T00:44:43Z",
-      "download_count": 0,
-      "id": 949479070,
+      "id": 950083646,
       "name": "mapping-appCore.txt",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/949479070"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083646"
     }
   ]
 }
