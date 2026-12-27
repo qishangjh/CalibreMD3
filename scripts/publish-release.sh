@@ -28,16 +28,11 @@ fi
 [[ -n "$run_id" ]] || { echo "找不到 main 上成功的 Auto Build" >&2; exit 1; }
 echo "使用构建 $run_id 的产物发布 $version"
 
-# 1. 下载并重命名 6 个 APK + 2 份 mapping
+# 1. 下载并重命名 3 个 APK
 declare -A artifacts=(
   ["universal-apk-appCore-release"]="legado-${version}-core-universal.apk"
   ["arm64-v8a-apk-appCore-release"]="legado-${version}-core-arm64-v8a.apk"
-  ["armeabi-v7a-apk-appCore-release"]="legado-${version}-core-armeabi-v7a.apk"
-  ["universal-apk-appComic-release"]="legado-${version}-comic-universal.apk"
   ["arm64-v8a-apk-appComic-release"]="legado-${version}-comic-arm64-v8a.apk"
-  ["armeabi-v7a-apk-appComic-release"]="legado-${version}-comic-armeabi-v7a.apk"
-  ["legado.appCore.release.mapping"]="mapping-appCore.txt"
-  ["legado.appComic.release.mapping"]="mapping-appComic.txt"
 )
 gh api "repos/$repo/actions/runs/$run_id/artifacts" \
   --jq '.artifacts[] | "\(.id) \(.name)"' > "$tmp/artifacts.list"
@@ -53,16 +48,16 @@ while read -r artifact_name; do
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 for name in z.namelist():
-    if name.endswith('.apk') or name.endswith('mapping.txt'):
+    if name.endswith('.apk'):
         open(sys.argv[2], 'wb').write(z.read(name))
         break
 else:
-    raise SystemExit(f'产物 zip 内没有 apk/mapping: {sys.argv[3]}')
+    raise SystemExit(f'产物 zip 内没有 apk: {sys.argv[3]}')
 PY
   assets+=("$tmp/$target")
   echo "  下载 $artifact_name -> $target"
 done < <(printf '%s\n' "${!artifacts[@]}" | sort)
-[[ "${#assets[@]}" -eq 8 ]] || { echo "产物数量不足 8 个" >&2; exit 1; }
+[[ "${#assets[@]}" -eq 3 ]] || { echo "产物数量不足 3 个" >&2; exit 1; }
 
 # 2. 校验版本、包名、签名证书与 full-access
 build_tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}/build-tools"
@@ -84,7 +79,7 @@ mkdir -p "$tmp/dex"
 unzip -o -q "$core_universal" 'classes*.dex' -d "$tmp/dex"
 strings "$tmp/dex"/classes*.dex | grep -q '^full-access$' \
   || { echo '未编入 full-access，终止发布' >&2; exit 1; }
-echo "校验通过：8 个产物，包名/版本/签名/full-access 均正确"
+echo "校验通过：3 个产物，包名/版本/签名/full-access 均正确"
 
 # 3. 打 tag（已存在则跳过）
 if ! gh api "repos/$repo/git/ref/tags/$version" >/dev/null 2>&1; then
@@ -104,7 +99,14 @@ if [[ -z "$notes_file" ]]; then
   {
     echo "## 酷阅 KUreader $version 正式版"
     echo
-    echo "正式签名 Release，OneDrive 全盘访问，包名 \`io.github.qishangjh.kureader\`。"
+    echo "正式签名 Release，签名证书 SHA-256 前缀 \`3fe61ddc\`，OneDrive 全盘访问，包名 \`io.github.qishangjh.kureader\`。"
+    echo
+    echo "### 安装包"
+    echo
+    echo "- \`legado-${version}-core-universal.apk\`（约 28 MB）：通用架构，含 64/32 位，不确定设备 ABI 时使用。"
+    echo "- \`legado-${version}-core-arm64-v8a.apk\`（约 22 MB）：64 位精简基础包，推荐绝大多数现代 Android 手机和平板；不含本地推理运行时，云端 OCR、AI 识图/翻译可用。"
+    echo "- \`legado-${version}-comic-arm64-v8a.apk\`（约 70 MB）：漫画增强版 64 位，内置本地 OCR、擦字与气泡检测。"
+    echo "- core 与 comic 同包名互斥覆盖安装，只能保留一个变体；同包名数据会保留。"
     echo
     if [[ -n "$last_tag" && "$last_tag" != "$version" ]]; then
       echo "更新内容（自 $last_tag 起）："

@@ -29,7 +29,7 @@ It is **not** a mobile admin console for Calibre, and it does **not** mirror you
 - **Local reading data** — reading progress and bookmarks stay on the device and are never written back to Calibre.
 - **Multiple library sources** — manage different Calibre sources in one "Library" tab.
 
-> **Status: 1.1 release.** The core loop (connect → browse/search → pick format → download → import → read) is stable. Some capabilities are still missing — see [Known limitations](#known-limitations).
+> **Status: 1.1.1227a release.** The core loop (connect → browse/search → pick format → download → import → read) is stable. Some capabilities are still missing — see [Known limitations](#known-limitations).
 
 ## Features
 
@@ -81,10 +81,11 @@ Download the latest release from [Releases](https://github.com/qishangjh/Calibre
 
 | APK | When to use |
 |---|---|
-| `legado-1.1.1227-core-arm64-v8a.apk` | Recommended for most modern phones and tablets (ARM64) |
-| `legado-1.1.1227-core-universal.apk` | If you are unsure about the device ABI, or need a universal package |
+| `legado-1.1.1227a-core-arm64-v8a.apk` | Recommended for most modern phones and tablets (64-bit only, ~22 MB) |
+| `legado-1.1.1227a-core-universal.apk` | Universal build with both 64-bit and 32-bit libraries (~28 MB); use when unsure about the device ABI |
+| `legado-1.1.1227a-comic-arm64-v8a.apk` | Comic-enhanced 64-bit build with local OCR, text removal and bubble detection built in (~70 MB) |
 
-Release APKs are **signed release builds** (Release variant + R8). They are not a Google Play distribution. Packages with the `comic` suffix are the comic-enhanced variant (local OCR, text removal and bubble detection built in) and are considerably larger.
+Release APKs are **signed release builds** (Release variant + R8, signing certificate SHA-256 prefix `3fe61ddc`). They are not a Google Play distribution. `core` is the base package without a local inference runtime (cloud OCR, AI image recognition and translation remain available). `core` and `comic` share the same application ID `io.github.qishangjh.kureader`, so they **overwrite each other** — only one variant can be installed at a time, and switching between them keeps the same app data.
 
 - Minimum system: Android 8.0 (API 26).
 - Application ID: `io.github.qishangjh.kureader` (debug builds use `.debug` and can be installed side by side).
