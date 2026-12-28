@@ -1,11 +1,11 @@
 # CalibreMD3 交接文档（HANDOFF）
 
-> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-26，对应 `main` = `133b8f263`。
-> 先读本文件，再按需查 `PATCHES.md`（上游改动登记）与 `docs/dev/calibre-md3/`（原始需求书）。
+> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-28，`main` 已包含上游同步提交 `e4b529f9`。
+> 先读本文件，再按需查 `PATCHES.md`（上游改动登记）与 `docs/dev/calibre-md3/`（原始需求书、审查报告、后续优化项目书）。
 
 ## 1. 项目一句话
 
-基于上游 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（基线 `d0975f3`）的独立分支，做 **Calibre 云书库安卓客户端**：手机上浏览远端 Calibre 书库（`metadata.db` 或 OPDS），按需下载正文，交给 Legado 阅读器打开。包名 `io.github.qishangjh.kureader`（debug 为 `.debug`），可与官方 Legado 共存。
+基于上游 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（基线 `0fa3bcb`，上游版本 `3.26.34`）的独立分支，做 **Calibre 云书库安卓客户端**：手机上浏览远端 Calibre 书库（`metadata.db` 或 OPDS），按需下载正文，交给 Legado 阅读器打开。包名 `io.github.qishangjh.kureader`（debug 为 `.debug`），可与官方 Legado 共存。
 
 - 私有仓库：`qishangjh/CalibreMD3`，分支 `main`
 - 本地 `origin` **保持上游地址不动**，推送私有仓库时用临时 URL（见 §8）
@@ -145,6 +145,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 仅 `appCore` 变体与 debug 构建验证过；自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
 
 **建议下一步（按优先级）**
+0. **先执行后续优化项目书**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`，按 P0 → P1 → P2 → P3 修复 12 项已复现缺陷与高风险问题，并持续同步上游）。
 1. **M2 云盘**：Google Drive、Dropbox、Box。先读 `docs/dev/calibre-md3/全来源方案.md` 第 2–5 节；三家各做一个 OAuth 授权器 + `BlobStore`（列目录、`metadata.db` 下载、`downloadUrl`/Range、限流退避），密码/token 统一进 Keystore 加密存储，`CalibreSourceManager` 加 `addGoogleDrive/addDropbox/addBox`，点亮 UI。建议先把 `OneDriveBlobStore` 中可复用的重试/限流/目录分页抽象成通用 `HttpBlobStore` 骨架再扩展。
 2. **M3 自建协议**：FTP / SFTP / SMB。注意新增依赖体积与 Android 兼容性；同样先做 `BlobStore`。
 3. **M4**：Wi-Fi 接收（桌面 Calibre 推书）、标注笔记、分面补齐。

@@ -1,6 +1,6 @@
 # CalibreMD3 上游补丁登记
 
-上游基线：`HapeLee/legado-with-MD3` @ `d0975f3`（`Merge pull request #2776 from KianaMei/fix/restore-statusbar-after-reader`）。
+上游基线：`HapeLee/legado-with-MD3` @ `0fa3bcb`（`Merge pull request #2794 from 5151561/perf/runtime-hotspots-optimization`；上游 `version.properties` 为 `3.26.34`）。
 跟随上游时按本表逐条核对；新增文件不在此表（与上游无冲突）。
 
 ## W0 · 出包可行性改造
@@ -255,3 +255,13 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `.github/workflows/auto-release.yml`、`release.yml` | 签名/发布门槛 | `github.actor == 'HapeLee'` → `github.repository_owner == 'qishangjh'` | 签名与发布只对仓库所有者生效，fork PR 不提供 secrets |
 | `.github/workflows/build-apk-for-user.yml` | 构建步骤 | 改构建并分发 Release 变体（正式签名、R8），产物名统一为 `KUreader-*` | 用户构建包与正式发布一致 |
 | `baselineProfile/src/main/java/io/legado/baselineprofile/*.kt` | 默认包名兜底 | 同步为新 applicationId | 手动跑 Macrobenchmark 时包名兜底值保持正确 |
+
+## 上游同步记录
+
+### 2026-12-28：`d0975f3` → `0fa3bcb`
+
+- 上游范围：`3.26.34` 之后 4 个提交（`8592aca1` 导航图标日/夜间配置、`a11d0b0a` TOC 搜索路径剪枝、`80045b82` 启动/滚动/阅读性能优化、`68ddc061` FastScroller/Sheet/类预加载修复）。
+- 合并提交：`e4b529f9`。
+- 冲突文件：`ui/config/themeConfig/NavIconManageSheet.kt`。处理方式：采用上游的日/夜间图标能力与 `rss`/`my` 目的地，同时保留本分支把 `explore` 标签改为 `R.string.library`（「书库」）的改动。
+- 验证：`tools/jvm-verify` 测试通过；Android 编译/lint/真机未执行（当前环境缺 Android SDK 与子模块）。
+- 关联文档：审查报告归档为 `docs/dev/calibre-md3/代码审查报告-20261228.md`，后续计划见 `docs/dev/calibre-md3/后续优化项目书.md`。
