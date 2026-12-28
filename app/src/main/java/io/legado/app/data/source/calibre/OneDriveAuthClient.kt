@@ -71,6 +71,10 @@ class OneDriveAuthClient(
         throw OneDriveAuthRequiredException("设备码轮询超时，请重新授权")
     }
 
+    /**
+     * 刷新令牌：只有明确的授权失败（400/401/403 且 error 属于授权错误）才抛 OneDriveAuthRequiredException，
+     * 让 currentToken 清掉令牌；429/5xx/非 JSON/解析失败等临时错误抛 OneDriveRemoteException，保留用户令牌。
+     */
     suspend fun refresh(clientId: String, refreshToken: String): OneDriveToken {
         val response = transport.request(
             "POST", "$authBaseUrl/token", formHeaders(),
@@ -80,12 +84,22 @@ class OneDriveAuthClient(
                 "client_id" to clientId,
             )),
         )
-        val dto = runCatching { oneDriveJson.decodeFromString<OneDriveTokenDto>(response.readText()) }
-            .getOrElse { throw OneDriveAuthRequiredException("令牌刷新响应解析失败: HTTP ${response.status}") }
-        if (response.status != 200 || dto.accessToken == null) {
-            throw OneDriveAuthRequiredException(dto.errorDescription ?: dto.error ?: "令牌刷新失败: HTTP ${response.status}")
+        val status = response.status
+        val text = response.readText()
+        val dto = runCatching { oneDriveJson.decodeFromString<OneDriveTokenDto>(text) }.getOrNull()
+            ?: throw OneDriveRemoteException(status, "令牌刷新失败: HTTP $status")
+        if (status == 200 && dto.accessToken != null) {
+            return dto.toToken(clock()).copy(refreshToken = dto.refreshToken ?: refreshToken)
         }
-        return dto.toToken(clock()).copy(refreshToken = dto.refreshToken ?: refreshToken)
+        val errorCode = dto.error
+        val isAuthFailure = (status == 400 || status == 401 || status == 403) &&
+            (errorCode == null && status != 400 || errorCode in AUTH_ERROR_CODES)
+        if (isAuthFailure) {
+            throw OneDriveAuthRequiredException(
+                dto.errorDescription ?: dto.error ?: "令牌刷新失败: HTTP $status",
+            )
+        }
+        throw OneDriveRemoteException(status, "令牌刷新失败: HTTP $status")
     }
 
     /** 刷新失败必须显式抛出，不能静默退化成空书库。 */
@@ -121,5 +135,14 @@ class OneDriveAuthClient(
 
     private companion object {
         const val DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+        val AUTH_ERROR_CODES = setOf(
+            "invalid_grant",
+            "invalid_client",
+            "unauthorized_client",
+            "invalid_request",
+            "access_denied",
+            "invalid_scope",
+            "unsupported_grant_type",
+        )
     }
 }
