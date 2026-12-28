@@ -13,7 +13,11 @@ import io.legado.app.domain.model.LibFilter
 import io.legado.app.domain.model.LibPage
 import io.legado.app.domain.model.LibrarySourceConfig
 import io.legado.app.domain.model.LibrarySourceType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -25,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.Collections
 
 class CalibreSourceManagerTest {
 
@@ -38,8 +43,8 @@ class CalibreSourceManagerTest {
     }
 
     private class FakeFactory(private val tempDir: File) : SourceRuntimeFactory {
-        val created = mutableListOf<String>()
-        val closed = mutableListOf<String>()
+        val created = Collections.synchronizedList(mutableListOf<String>())
+        val closed = Collections.synchronizedList(mutableListOf<String>())
 
         override suspend fun create(config: LibrarySourceConfig): LibrarySourceRuntime {
             created += config.id
@@ -230,5 +235,57 @@ class CalibreSourceManagerTest {
         assertTrue(factory.closed.contains(config.id))
         assertFalse(store.loadAll().any { it.id == config.id })
         assertFalse(manager.remove("not-exists"))
+    }
+
+    @Test
+    fun `withRuntime keeps active runtime leased across select and closes after block`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        var seq = 0
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "s${++seq}" })
+        val a = manager.addWebDav("A", "https://a.example.com", "", "", "")
+        val b = manager.addWebDav("B", "https://b.example.com", "", "", "")
+        assertTrue(manager.select(a.id))
+
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val blockResult = async(Dispatchers.IO) {
+            manager.withRuntime(a.id) { runtime ->
+                started.complete(Unit)
+                release.await()
+                runtime.config.id
+            }
+        }
+        withTimeout(5_000) { started.await() }
+        assertTrue("活动运行时应在 block 内已创建", factory.created.contains(a.id))
+        assertTrue("切到 B 不应被在途租约阻塞", withTimeout(5_000) { manager.select(b.id) })
+        assertFalse("block 未结束前不应关闭 A 的运行时", factory.closed.contains(a.id))
+        release.complete(Unit)
+        assertEquals(a.id, withTimeout(5_000) { blockResult.await() })
+        assertTrue("block 结束后应关闭 A 的运行时", factory.closed.contains(a.id))
+        val bRuntime = withTimeout(5_000) { manager.activeRuntime() }
+        assertEquals(b.id, bRuntime?.config?.id)
+        assertTrue(factory.created.contains(b.id))
+        manager.close()
+    }
+
+    @Test
+    fun `withRuntime on non-active source creates temporary runtime and closes it`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        var seq = 0
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "s${++seq}" })
+        val a = manager.addWebDav("A", "https://a.example.com", "", "", "")
+        val b = manager.addWebDav("B", "https://b.example.com", "", "", "")
+        assertTrue(manager.select(a.id))
+
+        val seen = manager.withRuntime(b.id) { it.config.id }
+        assertEquals(b.id, seen)
+        assertTrue(factory.created.contains(b.id))
+        assertTrue("非活动来源的临时运行时应在 finally 关闭", factory.closed.contains(b.id))
+        assertEquals(a.id, manager.activeRuntime()?.config?.id)
+        manager.close()
     }
 }

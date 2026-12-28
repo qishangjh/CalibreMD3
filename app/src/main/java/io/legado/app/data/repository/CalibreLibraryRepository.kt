@@ -41,26 +41,27 @@ class CalibreLibraryRepository(
     private val stateLock = Any()
     private var inFlight: CompletableDeferred<CalibreSyncResult>? = null
     @Volatile private var closed = false
-    @Volatile private var reader: CalibreMetadataReader? = null
+    /** 当前 reader 的租约槽：查询期间持有引用，退役后等引用归零再关闭，避免并发查询命中已关闭的 SQLite。 */
+    private var currentSlot: ReaderSlot? = null
     @Volatile private var currentHash: String? = null
     @Volatile private var currentFingerprint: Fingerprint? = null
     @Volatile private var currentSnapshot: String? = null
 
     override suspend fun books(filter: LibFilter): LibPage =
-        reader?.queryBooks(filter) ?: LibPage(emptyList(), 0, facets())
+        withReader { it.queryBooks(filter) } ?: LibPage(emptyList(), 0, facets())
 
-    override suspend fun facets(): LibFacets = reader?.facets() ?: LibFacets()
+    override suspend fun facets(): LibFacets = withReader { it.facets() } ?: LibFacets()
 
-    override suspend fun findBook(bookId: Long): CalibreBook? = reader?.findBook(bookId)
+    override suspend fun findBook(bookId: Long): CalibreBook? = withReader { it.findBook(bookId) }
 
-    override suspend fun isReady(): Boolean = reader != null
+    override suspend fun isReady(): Boolean = synchronized(stateLock) { !closed && currentSlot != null }
 
     /**
      * 书目录下的 cover.jpg（只读）。无封面或远端 404 返回 null（调用方记 missing）；
      * 其它读取失败（超时/5xx/鉴权/IO）向上抛，避免误记 missing。
      */
     override suspend fun cover(bookId: Long, coverPath: String?): ByteArray? {
-        val path = coverPath ?: reader?.coverPath(bookId) ?: return null
+        val path = coverPath ?: withReader { it.coverPath(bookId) } ?: return null
         return try {
             val source = blobs.open(path)
             try {
@@ -89,7 +90,7 @@ class CalibreLibraryRepository(
     /** 从磁盘恢复上次持久化的书库快照（进程重启后首屏立即有数据）；没有可用快照返回 false。 */
     override suspend fun restoreSnapshot(): Boolean = mutex.withLock {
         if (closed) return@withLock false
-        if (reader != null) return@withLock true
+        if (currentReaderPresent()) return@withLock true
         tryRestoreLocked()
     }
 
@@ -144,7 +145,7 @@ class CalibreLibraryRepository(
 
     private suspend fun refreshLocked(): CalibreSyncResult {
         if (closed) return closedResult()
-        if (reader == null) tryRestoreLocked()
+        if (!currentReaderPresent()) tryRestoreLocked()
         val targetDir = File(cacheDir, "calibre").apply { mkdirs() }
         val snapshotFile = File(targetDir, SNAPSHOT_NAME)
         val tempFile = File(targetDir, "metadata.${UUID.randomUUID()}.tmp")
@@ -152,7 +153,7 @@ class CalibreLibraryRepository(
         try {
             // 先探测远端指纹（size + cTag）；一致且本地已有可用快照时不下载
             val fingerprint = probeFingerprint()
-            if (fingerprint != null && reader != null && fingerprint == currentFingerprint) {
+            if (fingerprint != null && currentReaderPresent() && fingerprint == currentFingerprint) {
                 return CalibreSyncResult(
                     updated = false,
                     bookCount = currentBookCount(),
@@ -163,7 +164,7 @@ class CalibreLibraryRepository(
 
             val digest = downloadMetadata(tempFile)
             val hash = digest.joinToString("") { "%02x".format(it) }
-            if (hash == currentHash && reader != null) {
+            if (hash == currentHash && currentReaderPresent()) {
                 tempFile.delete()
                 // 探测失败（fingerprint=null）时不要抹掉原本有效的指纹
                 if (fingerprint != null && writeHashFile(targetDir, hash, fingerprint)) {
@@ -197,7 +198,7 @@ class CalibreLibraryRepository(
                 updated = false,
                 bookCount = currentBookCount(),
                 dbHash = currentHash.orEmpty(),
-                usedCachedSnapshot = reader != null,
+                usedCachedSnapshot = currentReaderPresent(),
                 error = t.message ?: t.javaClass.simpleName,
             )
         }
@@ -216,7 +217,8 @@ class CalibreLibraryRepository(
         newReader: CalibreMetadataReader,
         count: Int,
     ): CalibreSyncResult {
-        synchronized(stateLock) {
+        var oldReaderToClose: CalibreMetadataReader? = null
+        val result = synchronized(stateLock) {
             if (closed) {
                 runCatching { newReader.close() }
                 newFile.delete()
@@ -254,15 +256,19 @@ class CalibreLibraryRepository(
                 runCatching { newReader.close() }
                 throw IllegalStateException("写入指纹失败")
             }
-            val oldReader = reader
-            reader = newReader
+            val oldSlot = currentSlot
+            currentSlot = ReaderSlot(newReader)
             currentHash = hash
             currentFingerprint = fingerprint
             currentSnapshot = snapshotFile.absolutePath
             backup.delete()
-            runCatching { oldReader?.close() }
-            return CalibreSyncResult(updated = true, bookCount = count, dbHash = hash, usedCachedSnapshot = false)
+            if (oldSlot != null && retireSlotLocked(oldSlot)) {
+                oldReaderToClose = oldSlot.reader
+            }
+            CalibreSyncResult(updated = true, bookCount = count, dbHash = hash, usedCachedSnapshot = false)
         }
+        oldReaderToClose?.let { runCatching { it.close() } }
+        return result
     }
 
     /** 尝试打开上次落盘的稳定快照；失败则清理残留文件。调用方需持有 mutex。 */
@@ -297,7 +303,7 @@ class CalibreLibraryRepository(
                     runCatching { restored.close() }
                     return false
                 }
-                reader = restored
+                currentSlot = ReaderSlot(restored)
                 currentSnapshot = snapshotFile.absolutePath
                 currentHash = meta.first
                 currentFingerprint = meta.second
@@ -362,16 +368,23 @@ class CalibreLibraryRepository(
         return hash to Fingerprint(size.coerceAtLeast(0L), cTag)
     }
 
-    /** 关闭仓库：与刷新切换互斥，清空全部状态，避免已关闭仓库被复活。 */
+    /**
+     * 关闭仓库：与刷新切换互斥，清空全部状态，避免已关闭仓库被复活。
+     * 正在执行的查询继续持有旧 reader 租约，等其结束后再关闭，不打断在途查询。
+     */
     fun close() {
+        var toClose: CalibreMetadataReader? = null
         synchronized(stateLock) {
             closed = true
-            runCatching { reader?.close() }
-            reader = null
+            currentSlot?.let { slot ->
+                if (retireSlotLocked(slot)) toClose = slot.reader
+            }
+            currentSlot = null
             currentHash = null
             currentFingerprint = null
             currentSnapshot = null
         }
+        toClose?.let { runCatching { it.close() } }
     }
 
     private fun closedResult(): CalibreSyncResult = CalibreSyncResult(
@@ -391,7 +404,59 @@ class CalibreLibraryRepository(
     }
 
     private fun currentBookCount(): Int =
-        reader?.queryBooks(LibFilter(limit = 1))?.total ?: 0
+        withReader { it.queryBooks(LibFilter(limit = 1)).total } ?: 0
+
+    private fun currentReaderPresent(): Boolean = synchronized(stateLock) { currentSlot != null }
+
+    private inline fun <T> withReader(block: (CalibreMetadataReader) -> T): T? {
+        val slot = acquireSlot() ?: return null
+        try {
+            return block(slot.reader)
+        } finally {
+            releaseSlot(slot)
+        }
+    }
+
+    private fun acquireSlot(): ReaderSlot? {
+        var slot: ReaderSlot? = null
+        synchronized(stateLock) {
+            if (!closed) {
+                currentSlot?.let {
+                    it.refs++
+                    slot = it
+                }
+            }
+        }
+        return slot
+    }
+
+    private fun releaseSlot(slot: ReaderSlot) {
+        var closeReader = false
+        synchronized(stateLock) {
+            if (slot.refs > 0) slot.refs--
+            if (slot.refs == 0 && slot.retired && !slot.closed) {
+                slot.closed = true
+                closeReader = true
+            }
+        }
+        if (closeReader) runCatching { slot.reader.close() }
+    }
+
+    /** 调用方需持有 stateLock；返回 true 表示引用已归零，需在锁外关闭。 */
+    private fun retireSlotLocked(slot: ReaderSlot): Boolean {
+        slot.retired = true
+        if (slot.refs == 0 && !slot.closed) {
+            slot.closed = true
+            return true
+        }
+        return false
+    }
+
+    private class ReaderSlot(val reader: CalibreMetadataReader) {
+        var refs = 0
+        var retired = false
+        var closed = false
+    }
 
     private suspend fun downloadMetadata(target: File): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")

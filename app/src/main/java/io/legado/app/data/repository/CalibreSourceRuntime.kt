@@ -18,14 +18,53 @@ import java.io.Closeable
 import java.io.File
 import java.net.URI
 
-/** 一个已就绪的书库来源：元数据网关、正文启动器及其释放钩子。 */
+/**
+ * 一个已就绪的书库来源：元数据网关、正文启动器及其释放钩子。
+ * 支持租约：close() 幂等；存在未释放租约时延迟到最后一个租约释放后再真正关闭，
+ * 避免切换来源/搜索并发时打断在途查询。
+ */
 class LibrarySourceRuntime(
     val config: LibrarySourceConfig,
     val gateway: CalibreLibraryGateway,
     val launcher: CalibreBookLauncher,
     private val onClose: () -> Unit = {},
 ) : Closeable {
-    override fun close() = onClose()
+    private val leaseLock = Any()
+    private var leases = 0
+    private var closeRequested = false
+    private var closed = false
+
+    /** 获取租约；已请求关闭时返回 false。 */
+    fun tryAcquire(): Boolean = synchronized(leaseLock) {
+        if (closeRequested || closed) return@synchronized false
+        leases++
+        true
+    }
+
+    /** 释放租约；若已请求关闭且这是最后一个租约，则立即执行关闭钩子。 */
+    fun release() {
+        var doClose = false
+        synchronized(leaseLock) {
+            if (leases > 0) leases--
+            if (leases == 0 && closeRequested && !closed) {
+                closed = true
+                doClose = true
+            }
+        }
+        if (doClose) runCatching { onClose() }
+    }
+
+    override fun close() {
+        var doClose = false
+        synchronized(leaseLock) {
+            closeRequested = true
+            if (leases == 0 && !closed) {
+                closed = true
+                doClose = true
+            }
+        }
+        if (doClose) runCatching { onClose() }
+    }
 }
 
 interface SourceRuntimeFactory {
