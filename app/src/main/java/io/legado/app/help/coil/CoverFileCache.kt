@@ -40,15 +40,14 @@ object CoverFileCache {
     @Volatile
     private var lastTrimTime = 0L
 
+    /** 保护缓存文件的原子替换与坏文件删除/别名清理，避免并发读写互相踩踏 */
+    private val cacheLock = Any()
+
     fun fileFor(keyUrl: String): File =
         File(cacheDir, MD5Utils.md5Encode(keyUrl) + ".img")
 
-    /** 命中返回可读的缓存文件，未命中返回 null */
-    fun read(keyUrl: String): File? {
-        val f = fileFor(keyUrl)
-        val len = f.length()
-        return if (len > 0L && len <= MAX_CACHE_FILE_BYTES) f else null
-    }
+    /** 命中返回可读的缓存文件，未命中（且已清除污染文件与失效别名）返回 null */
+    fun read(keyUrl: String): File? = validatedFile(fileFor(keyUrl))
 
     // bookUrl 别名键。链接带 token 轮转的书源每次刷新 coverUrl 都会变，
     // 纯 URL 键必 miss；别名＝“这本书最近一次成功缓存的封面文件”，与链接无关。
@@ -62,12 +61,62 @@ object CoverFileCache {
             val lnk = aliasFileFor(bookUrl)
             if (!lnk.exists()) return null
             val targetName = lnk.readText().trim()
-            if (targetName.isEmpty()) return null
+            if (targetName.isEmpty()) {
+                lnk.delete()
+                return null
+            }
             val f = File(cacheDir, targetName)
-            val len = f.length()
-            if (len > 0L && len <= MAX_CACHE_FILE_BYTES) f else null
+            // 别名内容来自小文本文件，禁止目录穿越到缓存目录之外
+            if (f.parentFile?.canonicalFile != cacheDir.canonicalFile) {
+                lnk.delete()
+                return null
+            }
+            val valid = validatedFile(f)
+            // 目标文件可能已被删除（validatedFile 只清理仍存在的坏文件），此处兜底删别名
+            if (valid == null) lnk.delete()
+            valid
         } catch (e: Exception) {
             null
+        }
+    }
+
+    /** 校验单个缓存文件，判定非图片时删除坏文件并清理所有指向它的别名（拒绝即自愈） */
+    private fun validatedFile(f: File): File? {
+        if (isValidCachedFile(f)) return f
+        removeInvalidFile(f)
+        return null
+    }
+
+    private fun isValidCachedFile(f: File): Boolean {
+        val len = f.length()
+        return len > 0L && len <= MAX_CACHE_FILE_BYTES && f.isLikelyCoverImage()
+    }
+
+    private fun removeInvalidFile(f: File) {
+        if (f.parentFile?.canonicalFile != cacheDir.canonicalFile) return
+        synchronized(cacheLock) {
+            // 持锁复查：写入路径在持锁期间完成 tmp→rename，避免误删刚替换好的新文件
+            if (isValidCachedFile(f)) return
+            try {
+                if (f.exists()) f.delete()
+            } catch (e: Exception) {
+                // 删除失败不影响别名清理
+            }
+            removeAliasesPointingTo(f.name)
+        }
+    }
+
+    private fun removeAliasesPointingTo(targetName: String) {
+        if (targetName.isEmpty()) return
+        val aliases = cacheDir.listFiles { file ->
+            file.name.startsWith("bk_") && file.name.endsWith(".lnk")
+        } ?: return
+        aliases.forEach { lnk ->
+            try {
+                if (lnk.readText().trim() == targetName) lnk.delete()
+            } catch (e: Exception) {
+                // 别名读取失败不影响主流程
+            }
         }
     }
 
@@ -87,23 +136,25 @@ object CoverFileCache {
 
     /** 原子写入：先写 tmp 再 rename，避免滚动并发读到半截文件；bookUrl 非空时同步更新别名 */
     fun write(keyUrl: String, bytes: ByteArray, bookUrl: String? = null) {
-        if (bytes.isEmpty() || bytes.size.toLong() > MAX_CACHE_FILE_BYTES) return
+        if (bytes.isEmpty() || bytes.size.toLong() > MAX_CACHE_FILE_BYTES || !isLikelyCoverImage(bytes)) return
         val file = fileFor(keyUrl)
-        try {
-            val tmp = File(file.parentFile, file.name + "." + System.nanoTime() + ".tmp")
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
-        } catch (e: Exception) {
-            // 写缓存失败不影响本次加载
-        }
-        if (bookUrl != null) {
+        synchronized(cacheLock) {
             try {
-                aliasFileFor(bookUrl).writeText(file.name)
+                val tmp = File(file.parentFile, file.name + "." + System.nanoTime() + ".tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(file)) {
+                    file.delete()
+                    tmp.renameTo(file)
+                }
             } catch (e: Exception) {
-                // 别名写失败不影响主缓存
+                // 写缓存失败不影响本次加载
+            }
+            if (bookUrl != null) {
+                try {
+                    aliasFileFor(bookUrl).writeText(file.name)
+                } catch (e: Exception) {
+                    // 别名写失败不影响主缓存
+                }
             }
         }
         maybeTrim()
@@ -137,4 +188,122 @@ object CoverFileCache {
             // 清理失败不影响图片加载
         }
     }
+}
+
+/**
+ * 魔数探测窗口：二进制魔数只需前 12 字节，但 SVG 文本分支要跨过 XML 声明、
+ * 长注释和 DOCTYPE，因此文件版与字节版统一读取/检查前 1024 字节，
+ * 保证两者对同一份封面判定完全一致。
+ */
+internal const val COVER_MAGIC_PROBE_BYTES = 1024
+
+private val HTML_MARKERS = listOf(
+    "<!doctype html", "<html", "</html", "<head", "</head", "<body", "</body"
+)
+
+/**
+ * 粗粒度图片魔数校验：拒绝把防盗链 HTML、JSON 错误页等 200 响应当作封面永久缓存。
+ * 只检查文件头，避免整张封面读进内存；Coil 后续仍会做真正的解码。
+ */
+internal fun File.isLikelyCoverImage(): Boolean {
+    return try {
+        val header = ByteArray(COVER_MAGIC_PROBE_BYTES)
+        inputStream().use { stream ->
+            var offset = 0
+            while (offset < header.size) {
+                val read = stream.read(header, offset, header.size - offset)
+                if (read <= 0) break
+                offset += read
+            }
+            isLikelyCoverImage(header.copyOf(offset))
+        }
+    } catch (e: Exception) {
+        false
+    }
+}
+
+internal fun isLikelyCoverImage(bytes: ByteArray): Boolean {
+    if (bytes.size < 4) return false
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) return true
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (bytes.size >= 8 &&
+        bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+        bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() &&
+        bytes[4] == 0x0D.toByte() && bytes[5] == 0x0A.toByte() &&
+        bytes[6] == 0x1A.toByte() && bytes[7] == 0x0A.toByte()
+    ) return true
+    // GIF87a / GIF89a
+    if (bytes.size >= 6 &&
+        bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+        bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte() &&
+        (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
+        bytes[5] == 'a'.code.toByte()
+    ) return true
+    // BMP: 'BM' + 14 字节 BITMAPFILEHEADER（保留字段 bfReserved1/2 必须为 0）+ 至少 40 字节 DIB 头
+    if (bytes.size >= 54 &&
+        bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte() &&
+        bytes[6] == 0.toByte() && bytes[7] == 0.toByte() &&
+        bytes[8] == 0.toByte() && bytes[9] == 0.toByte()
+    ) return true
+    // ICO / CUR: 00 00 01 00 / 00 00 02 00
+    if (bytes[0] == 0.toByte() && bytes[1] == 0.toByte() &&
+        (bytes[2] == 0x01.toByte() || bytes[2] == 0x02.toByte()) &&
+        bytes[3] == 0.toByte()
+    ) return true
+    // WebP: RIFF....WEBP
+    if (bytes.size >= 12 &&
+        bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) &&
+        bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray())
+    ) return true
+    // HEIF / AVIF / ISO BMFF: ....ftyp
+    if (bytes.size >= 12 && bytes.copyOfRange(4, 8).contentEquals("ftyp".toByteArray())) return true
+    // SVG (Coil 的 SvgDecoder 支持)
+    return isSvgDocument(bytes)
+}
+
+/** 要求首个有效 XML 元素为 <svg，且探测窗口内不含 HTML 结构标记（避免误放行内联 SVG 的 HTML 页面） */
+private fun isSvgDocument(bytes: ByteArray): Boolean {
+    val head = if (bytes.size > COVER_MAGIC_PROBE_BYTES) {
+        bytes.copyOfRange(0, COVER_MAGIC_PROBE_BYTES)
+    } else bytes
+    val text = head.toString(Charsets.UTF_8)
+        .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+    if (text.length < 16) return false
+    val lower = text.lowercase()
+    if (HTML_MARKERS.any { lower.contains(it) }) return false
+
+    // 跳过 XML 声明、注释、DOCTYPE 与处理指令
+    var pos = 0
+    while (pos < text.length) {
+        while (pos < text.length && text[pos].isWhitespace()) pos++
+        if (pos >= text.length) return false
+        when {
+            lower.startsWith("<?", pos) -> {
+                val end = text.indexOf("?>", pos + 2)
+                if (end < 0) return false
+                pos = end + 2
+            }
+            lower.startsWith("<!--", pos) -> {
+                val end = text.indexOf("-->", pos + 4)
+                if (end < 0) return false
+                pos = end + 3
+            }
+            lower.startsWith("<!doctype", pos) -> {
+                val end = text.indexOf('>', pos)
+                if (end < 0) return false
+                if (text.substring(pos, end + 1).contains("html", ignoreCase = true)) return false
+                pos = end + 1
+            }
+            lower.startsWith("<!", pos) -> {
+                val end = text.indexOf('>', pos)
+                if (end < 0) return false
+                pos = end + 1
+            }
+            else -> break
+        }
+    }
+    if (!lower.startsWith("<svg", pos)) return false
+    val after = pos + 4
+    return after >= text.length || text[after].isWhitespace() || text[after] == '>' || text[after] == '/'
 }
