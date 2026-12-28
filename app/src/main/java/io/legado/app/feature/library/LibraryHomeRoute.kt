@@ -3,6 +3,7 @@ package io.legado.app.feature.library
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,10 +63,18 @@ fun LibraryHomeRoute(
     viewModel: LibraryHomeViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var showSwitcher by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<LibraryItemUi?>(null) }
     if (!state.ready) return
+
+    // 删除来源失败等一次性提示
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val openSwitcher: () -> Unit = { showSwitcher = true }
     val selectedCalibreId = state.selectedId.takeIf { it != LIBRARY_BUILTIN_EXPLORE }
@@ -125,7 +134,12 @@ fun LibraryHomeRoute(
         AlertDialog(
             onDismissRequest = { removeTarget = null },
             title = { Text("删除书库") },
-            text = { Text("将从列表移除「${target.title}」，不会删除云端文件。") },
+            text = {
+                Text(
+                    "将从列表移除「${target.title}」，并清理该来源的本地缓存与书架关联；" +
+                        "已导入本地书架的书籍会保留。不会删除云端文件。",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.onIntent(LibraryHomeIntent.Remove(target.id))
