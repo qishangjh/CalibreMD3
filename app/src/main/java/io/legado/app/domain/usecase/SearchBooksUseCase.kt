@@ -5,6 +5,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.data.source.calibre.CalibreSearchSource
+import io.legado.app.data.source.calibre.LibrarySourceException
 import io.legado.app.domain.gateway.BookSearchGateway
 import io.legado.app.domain.gateway.CalibreBookSearchProvider
 import io.legado.app.domain.model.BookSearchScope
@@ -36,6 +37,8 @@ data class BookSearchRequest(
     val matchMode: MatchMode,
     val concurrency: Int,
     val types: Set<Int>? = null,
+    /** 换源等场景不需要重复触发全量书库搜索时置 true（过滤内置 calibre://library 书源）。 */
+    val excludeCalibre: Boolean = false,
 )
 
 sealed interface SearchRunEvent {
@@ -52,6 +55,8 @@ sealed interface SearchRunEvent {
     data class Finished(
         val isEmpty: Boolean,
         val hasMore: Boolean,
+        /** 部分来源失败等非阻塞提示，UI 可在搜索结束时提示一次。 */
+        val warnings: List<String> = emptyList(),
     ) : SearchRunEvent
 }
 
@@ -99,6 +104,9 @@ class SearchBooksUseCase(
                     if (request.types != null && !request.types.contains(source.bookSourceType)) {
                         return@async null
                     }
+                    if (request.excludeCalibre && source.bookSourceUrl == CalibreSearchSource.URL) {
+                        return@async null
+                    }
                     SearchableSource(part, source)
                 }
             }.awaitAll().filterNotNull()
@@ -113,6 +121,7 @@ class SearchBooksUseCase(
         var processedSources = 0
         var failedSources = 0
         var firstFailureMessage: String? = null
+        val warnings = mutableListOf<String>()
 
         emit(SearchRunEvent.Started)
 
@@ -130,6 +139,7 @@ class SearchBooksUseCase(
                     is SourceSearchResult.Found -> {
                         result.books.forEach { it.releaseHtmlData() }
                         hasMore = hasMore || (result.supportsNextPage && result.books.isNotEmpty())
+                        warnings += result.warnings
                         if (result.books.isNotEmpty()) {
                             gateway.saveSearchBooks(result.books)
                         }
@@ -173,6 +183,7 @@ class SearchBooksUseCase(
             SearchRunEvent.Finished(
                 isEmpty = merger.count == 0,
                 hasMore = hasMore && !merger.resultLimitReached,
+                warnings = warnings.toList(),
             )
         )
     }.flowOn(Dispatchers.IO)
@@ -187,8 +198,21 @@ class SearchBooksUseCase(
             val source = searchableSource.source
             if (source.bookSourceUrl == CalibreSearchSource.URL) {
                 if (page > 1) return SourceSearchResult.Found(emptyList())
-                val books = withTimeout(30000L) { calibreSearch.search(keyword) }
-                return SourceSearchResult.Found(books, supportsNextPage = false)
+                val outcome = withTimeout(30000L) { calibreSearch.search(keyword) }
+                if (outcome.books.isEmpty() && outcome.failures.isNotEmpty()) {
+                    // 全部书库失败：抛给既有 Failed 路径，用户看到错误原因而不是“无结果”
+                    throw LibrarySourceException(
+                        "书库搜索失败：" + outcome.failures.joinToString("；") { "${it.sourceName}：${it.message}" },
+                    )
+                }
+                val warning = if (outcome.failures.isEmpty()) {
+                    emptyList()
+                } else {
+                    listOf(
+                        "部分书库搜索失败：" + outcome.failures.joinToString("；") { "${it.sourceName}：${it.message}" },
+                    )
+                }
+                return SourceSearchResult.Found(outcome.books, supportsNextPage = false, warnings = warning)
             }
             val supportsSearchPage = source.supportsSearchPage()
             if (page > 1 && !supportsSearchPage) {
@@ -224,6 +248,7 @@ class SearchBooksUseCase(
         data class Found(
             val books: List<SearchBook>,
             val supportsNextPage: Boolean = false,
+            val warnings: List<String> = emptyList(),
         ) : SourceSearchResult
 
         data class Failed(val throwable: Throwable) : SourceSearchResult

@@ -4,7 +4,7 @@ import io.legado.app.constant.BookSourceType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 
-/** 把 Calibre 书库作为一项内置“书源”接入全局搜索（搜当前活动书库）。 */
+/** 把 Calibre 书库作为一项内置“书源”接入全局搜索（搜索所有已添加的 Calibre 书库）。 */
 object CalibreSearchSource {
     const val URL = "calibre://library"
     const val NAME = "书库"
@@ -41,7 +41,7 @@ object CalibreSearchSource {
                         searchUrl = SEARCH_URL,
                         customOrder = -1000,
                         respondTime = 5000L,
-                        bookSourceComment = "内置：搜索当前 Calibre 书库",
+                        bookSourceComment = "内置：搜索所有已添加的 Calibre 书库",
                     ),
                 )
             }
