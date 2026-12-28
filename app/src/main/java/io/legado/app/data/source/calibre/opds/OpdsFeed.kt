@@ -133,7 +133,9 @@ object OpdsFeedParser {
             when {
                 name == "calibre:series" || name == "series" -> if (content.isNotEmpty()) series = content
                 name.contains("series") && name.contains("index") -> parseDouble(content)?.let { seriesIndex = it }
-                name.contains("rating") -> rating = parseRating(content).takeIf { it > 0 } ?: rating
+                name == "calibre:rating" || name.endsWith(":rating") ->
+                    rating = parseRating(content, tenPoint = true).takeIf { it > 0 } ?: rating
+                name.contains("rating") -> rating = parseRating(content, tenPoint = false).takeIf { it > 0 } ?: rating
                 (name == "calibre:publisher" || name == "publisher") && content.isNotEmpty() && publisher == null ->
                     publisher = content
                 (name == "calibre:language" || name == "language") && content.isNotEmpty() && languages.isEmpty() ->
@@ -154,7 +156,7 @@ object OpdsFeedParser {
                     val key = match.groupValues[1].lowercase()
                     val value = match.groupValues[2].trim()
                     when {
-                        key == "rating" || key == "评分" -> parseRating(value).let { if (it > 0) rating = it }
+                        key == "rating" || key == "评分" -> parseRating(value, tenPoint = true).let { if (it > 0) rating = it }
                         key == "tag" || key == "tags" || key == "标签" ->
                             value.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { tags += it }
                         key == "series" || key == "系列" -> parseSeries(value)?.let { (name, idx) ->
@@ -247,14 +249,23 @@ object OpdsFeedParser {
         return trimmed to 1.0
     }
 
-    private fun parseRating(raw: String): Int {
+    /**
+     * 解析评分：★ 文本直接按星数；数字按来源区分尺度。
+     * Calibre 的 calibre:rating 与 content 的 RATING:/评分: 行是 10 分制，映射到 1~5 星（与 CalibreMetadataReader 一致）；
+     * 通用 OPDS 的 meta name="rating" 是 5 分制，直接取值。
+     */
+    private fun parseRating(raw: String, tenPoint: Boolean): Int {
         val value = raw.trim()
         if (value.isEmpty()) return 0
         val stars = value.count { it == '★' }
         if (stars > 0) return stars.coerceIn(0, 5)
         val number = parseDouble(value) ?: return 0
         if (number <= 0) return 0
-        return if (number > 5) ((number + 1) / 2).toInt().coerceIn(1, 5) else number.toInt().coerceIn(1, 5)
+        return if (tenPoint) {
+            ((number + 1) / 2).toInt().coerceIn(0, 5)
+        } else {
+            number.toInt().coerceIn(0, 5)
+        }
     }
 
     private fun parseDouble(value: String): Double? = value.trim().toDoubleOrNull()
@@ -329,10 +340,18 @@ fun OpdsLink.isAcquisition(): Boolean {
     return rel.contains("acquisition") && !rel.contains("sample")
 }
 
-/** OPDS acquisition 链接的 MIME → 本地格式标识（与 CalibreFormat.format 对齐）。 */
-fun opdsFormatOf(link: OpdsLink): String {
+/** 支持的 OPDS 书籍格式白名单（与 CalibreFormat.format 对齐）。 */
+private val OPDS_FORMAT_WHITELIST = setOf(
+    "EPUB", "PDF", "MOBI", "AZW3", "TXT", "HTML", "CBZ", "CBR", "FB2", "RTF", "DOCX",
+)
+
+/**
+ * OPDS acquisition 链接的 MIME/URL → 本地格式标识；无法识别返回 null。
+ * 未知 MIME 与 application/octet-stream 先按 URL 推断，绝不生成 FILE/OCTETSTREAM 等伪格式。
+ */
+fun opdsFormatOf(link: OpdsLink): String? {
     val mime = link.type.substringBefore(';').trim().lowercase()
-    return when (mime) {
+    val byMime = when (mime) {
         "application/epub+zip" -> "EPUB"
         "application/pdf" -> "PDF"
         "application/x-mobipocket-ebook" -> "MOBI"
@@ -343,13 +362,10 @@ fun opdsFormatOf(link: OpdsLink): String {
         "application/vnd.comicbook-rar", "application/x-cbr" -> "CBR"
         "application/x-fictionbook+xml", "application/fb2" -> "FB2"
         "application/rtf", "text/rtf" -> "RTF"
-        else -> formatFromUrl(link.href) ?: run {
-            if (mime.isNotEmpty() && !mime.contains("atom") && !mime.contains("json") && !mime.contains("html")) {
-                mime.substringAfterLast('/').substringBefore('+').uppercase().filter { it.isLetterOrDigit() }
-                    .takeIf { it.isNotEmpty() }
-            } else null
-        } ?: "FILE"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "DOCX"
+        else -> null
     }
+    return byMime ?: formatFromUrl(link.href)
 }
 
 private fun formatFromUrl(href: String): String? {
@@ -359,10 +375,10 @@ private fun formatFromUrl(href: String): String? {
     val getIndex = segments.indexOfLast { it.equals("get", ignoreCase = true) }
     if (getIndex >= 0 && getIndex + 1 < segments.size) {
         val candidate = segments[getIndex + 1].uppercase().filter { it.isLetterOrDigit() }
-        if (candidate in setOf("EPUB", "PDF", "MOBI", "AZW3", "TXT", "HTML", "CBZ", "CBR", "FB2", "RTF", "DOCX")) {
-            return candidate
-        }
+        if (candidate in OPDS_FORMAT_WHITELIST) return candidate
     }
-    val ext = segments.lastOrNull()?.substringAfterLast('.', "")?.uppercase().orEmpty()
-    return ext.filter { it.isLetterOrDigit() }.takeIf { it.length in 2..5 && it !in setOf("PHP", "HTML", "XHTML") }
+    val last = segments.lastOrNull() ?: return null
+    if (!last.contains('.')) return null
+    val ext = last.substringAfterLast('.', "").uppercase().filter { it.isLetterOrDigit() }
+    return ext.takeIf { it in OPDS_FORMAT_WHITELIST }
 }
