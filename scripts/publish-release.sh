@@ -124,6 +124,6 @@ else
 fi
 echo "已发布 Release $version"
 
-# 5. 更新 official / beta 更新清单（不阻断发布已完成的提示）
-GITHUB_REPOSITORY="$repo" bash .github/scripts/publish-update-manifest.sh official "$version"
+# 5. 从 Releases 重建 official / beta 更新清单（不阻断发布已完成的提示）
+GITHUB_REPOSITORY="$repo" python3 scripts/sync-update-manifests.py
 echo "已更新 update-manifests 分支"

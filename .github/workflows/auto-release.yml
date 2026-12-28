@@ -457,18 +457,12 @@ jobs:
           gh release view "${{ needs.prepare.outputs.versionL }}" --json body --jq .body > release-notes.md
           echo "已取回 Release Notes: $(wc -c < release-notes.md) 字节"
 
-      - name: 发布静态更新清单
+      - name: 同步静态更新清单
+        # 从 Releases 重建 official.json / beta.json，避免只写单通道或清单滞后。
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.prepare.outputs.versionL }}
-          IS_RELEASE: ${{ needs.prepare.outputs.is_release }}
-        run: |
-          if [[ "$IS_RELEASE" == "true" ]]; then
-            CHANNEL="official"
-          else
-            CHANNEL="beta"
-          fi
-          bash .github/scripts/publish-update-manifest.sh "$CHANNEL" "$VERSION"
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/sync-update-manifests.py
 
       - name: 发布到 Telegram 频道
         # fork 未配置 Telegram secrets 时不应阻断发布（Release 本身已在前面步骤完成）

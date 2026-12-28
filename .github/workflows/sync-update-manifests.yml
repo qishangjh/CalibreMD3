@@ -1,0 +1,32 @@
+name: Sync Update Manifests
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每天 02:30（北京时间）兜底同步一次，修复手动创建的 Release 未刷新清单的情况
+    - cron: '30 18 * * *'
+  release:
+    types: [published, edited, released]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-update-manifests
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository_owner == 'qishangjh'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: 从 Releases 重建更新清单
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/sync-update-manifests.py
