@@ -88,7 +88,8 @@ class OneDriveBlobStore(
                 401, 403 -> {
                     download.body.close()
                     retries++
-                    sleep(500)
+                    // 只有还会继续重试时才等待；sleep 参数单位为秒
+                    if (retries <= 1) sleep(1)
                 }
                 404 -> {
                     download.body.close()
