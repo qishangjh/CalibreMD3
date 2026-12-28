@@ -88,6 +88,8 @@ data class CalibreSyncResult(
     val dbHash: String,
     val usedCachedSnapshot: Boolean,
     val error: String? = null,
+    /** 抓取达到条目上限被截断时为 true（目前仅 OPDS 协议来源会产生）。 */
+    val truncated: Boolean = false,
 )
 
 /** 书库来源类型；M1 点亮 ONEDRIVE 与 WEBDAV，其余在后续里程碑接入。 */
