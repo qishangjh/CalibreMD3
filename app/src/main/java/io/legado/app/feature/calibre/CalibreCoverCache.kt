@@ -15,8 +15,20 @@ internal class CoverDiskCache(
         private set
 
     fun fileFor(sourceKey: String, bookId: Long): File {
-        val safe = sourceKey.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "source" }
-        return File(File(rootDir, safe), "$bookId.img")
+        return File(File(rootDir, safeSourceName(sourceKey)), "$bookId.img")
+    }
+
+    private fun safeSourceName(sourceKey: String): String =
+        sourceKey.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "source" }
+
+    /** 删除某个来源的全部封面缓存；已知总字节数失效，下次 trim 时重扫。 */
+    @Synchronized
+    fun clearSource(sourceKey: String): Boolean {
+        val dir = File(rootDir, safeSourceName(sourceKey))
+        val existed = dir.exists()
+        if (existed) runCatching { dir.deleteRecursively() }
+        knownBytes = UNKNOWN
+        return existed
     }
 
     fun touch(file: File) {
@@ -87,6 +99,19 @@ internal class SizedLruCache<K, V>(private val maxSize: Long, private val sizeOf
     fun clear() {
         map.clear()
         total = 0L
+    }
+
+    /** 删除满足条件的条目（按前缀清理某来源的缓存用），同步修正字节统计。 */
+    @Synchronized
+    fun removeIf(predicate: (K) -> Boolean) {
+        val iterator = map.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (predicate(entry.key)) {
+                total -= sizeOf(entry.value)
+                iterator.remove()
+            }
+        }
     }
 
     @Synchronized

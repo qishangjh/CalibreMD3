@@ -38,6 +38,14 @@ class CalibreCoverLoader(private val cacheDir: File) {
     /** 刷新成功（快照更新）后清掉 missing，让新增封面重新拉取。 */
     fun clearMissing() = missing.clear()
 
+    /** 来源被删除后清掉该来源的磁盘、内存与 missing 缓存。 */
+    fun clearSource(sourceKey: String) {
+        val prefix = "$sourceKey/"
+        memory.removeIf { it.startsWith(prefix) }
+        missing.removeIf { it.startsWith(prefix) }
+        disk.clearSource(sourceKey)
+    }
+
     suspend fun load(
         sourceKey: String,
         bookId: Long,

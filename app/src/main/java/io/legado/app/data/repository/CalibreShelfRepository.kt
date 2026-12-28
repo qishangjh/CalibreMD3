@@ -47,6 +47,11 @@ class CalibreShelfRepository(
         links.put(sourceId, bookId, format, bookUrl)
     }
 
+    /** 来源被删除时清理该来源的全部书架映射；已导入本地书架的书籍本身保留。 */
+    fun clearSource(sourceId: String) {
+        links.clearSource(sourceId)
+    }
+
     /** 加入书架后回写 Calibre 元数据（标签/作者/简介），修复本地导入时元数据缺失。 */
     suspend fun applyMetadata(bookUrl: String, book: CalibreBook) =
         withContext(Dispatchers.IO) {
