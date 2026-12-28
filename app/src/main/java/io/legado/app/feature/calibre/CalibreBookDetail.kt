@@ -1,5 +1,6 @@
 package io.legado.app.feature.calibre
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +50,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,13 +156,17 @@ fun CalibreBookDetailScreen(
                             ) {
                                 val cover = coverState
                                 val coverFailed = cover is CalibreCoverUiState.Error
+                                val coverRetryLabel = stringResource(R.string.calibre_a11y_cover_retry_action)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                         .then(
                                             if (coverFailed) {
-                                                Modifier.clickable { coverReloadKey += 1 }
+                                                Modifier.clickable(
+                                                    onClickLabel = coverRetryLabel,
+                                                    role = Role.Button,
+                                                ) { coverReloadKey += 1 }
                                             } else {
                                                 Modifier
                                             },
@@ -173,6 +186,7 @@ fun CalibreBookDetailScreen(
                                                 text = book.title.take(1),
                                                 style = MaterialTheme.typography.headlineMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.clearAndSetSemantics {},
                                             )
                                             if (coverFailed) {
                                                 Spacer(Modifier.height(6.dp))
@@ -259,6 +273,7 @@ fun CalibreBookDetailScreen(
                                 label = if (anyInShelf) stringResource(R.string.calibre_in_shelf) else stringResource(R.string.calibre_add_to_shelf),
                                 modifier = Modifier.weight(1f),
                                 enabled = anyInShelf || selectedFormat != null,
+                                disabledStateRes = R.string.calibre_a11y_disabled_no_format,
                                 onClick = {
                                     if (anyInShelf) showShelfSheet = true else onAddToShelf(selectedFormat)
                                 },
@@ -294,8 +309,9 @@ fun CalibreBookDetailScreen(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     if (detailReading != null) onOpenShelf(detailReading.format) else showRecordSheet = true
                                 },
                         ) {
@@ -429,6 +445,7 @@ fun CalibreBookDetailScreen(
                                     AssistChip(
                                         onClick = { onTagClick(tag) },
                                         label = { Text(tag) },
+                                        modifier = Modifier.semantics { role = Role.Button },
                                     )
                                 }
                             }
@@ -461,6 +478,7 @@ fun CalibreBookDetailScreen(
                         Spacer(Modifier.height(8.dp))
                         book.formatDetails.forEach { format ->
                             val selected = selectedFormat.equals(format.format, ignoreCase = true)
+                            val isSelected = selected
                             val inShelf = shelfFormats.any { it.format.equals(format.format, ignoreCase = true) }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -472,8 +490,10 @@ fun CalibreBookDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onSelectFormat(format.format) },
+                                    .clickable(role = Role.RadioButton) { onSelectFormat(format.format) }
+                                    .semantics { this.selected = isSelected },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -533,6 +553,11 @@ fun CalibreBookDetailScreen(
                                     modifier = Modifier.padding(bottom = 6.dp),
                                 )
                             }
+                            val buttonDisabledState = when {
+                                selectedFormat == null -> stringResource(R.string.calibre_a11y_disabled_no_format)
+                                loading -> stringResource(R.string.calibre_downloading)
+                                else -> null
+                            }
                             Button(
                                 onClick = {
                                     if (selectedInShelf) onOpenShelf(selectedFormat) else onDownloadAndRead()
@@ -541,7 +566,10 @@ fun CalibreBookDetailScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp),
+                                    .height(48.dp)
+                                    .semantics {
+                                        if (buttonDisabledState != null) stateDescription = buttonDisabledState
+                                    },
                             ) {
                                 if (loading) {
                                     CircularProgressIndicator(
@@ -581,14 +609,17 @@ fun CalibreBookDetailScreen(
             ) {
                 book.formatDetails.forEach { format ->
                     val selected = selectedFormat.equals(format.format, ignoreCase = true)
+                    val isSelected = selected
                     val inShelf = shelfFormats.any { it.format.equals(format.format, ignoreCase = true) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .minimumInteractiveComponentSize()
+                            .clickable(role = Role.RadioButton) {
                                 onSelectFormat(format.format)
                                 showFormatSheet = false
                             }
+                            .semantics { this.selected = isSelected }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -756,7 +787,8 @@ fun CalibreBookDetailScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(role = Role.Button) {
                                         showSourceSheet = false
                                         onOpenLegadoBook(candidate)
                                     }
@@ -796,14 +828,27 @@ private fun QuickAction(
     modifier: Modifier = Modifier,
     caption: String? = null,
     enabled: Boolean = true,
+    @StringRes disabledStateRes: Int? = null,
     onClick: () -> Unit,
 ) {
+    val disabledState = disabledStateRes?.let { stringResource(it) }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .minimumInteractiveComponentSize()
+            .then(
+                if (enabled) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier.semantics {
+                        role = Role.Button
+                        disabled()
+                        if (disabledState != null) stateDescription = disabledState
+                    }
+                },
+            ),
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -814,7 +859,7 @@ private fun QuickAction(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             }
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = contentColor)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = contentColor)
             Spacer(Modifier.height(4.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = contentColor)
             if (!caption.isNullOrBlank()) {

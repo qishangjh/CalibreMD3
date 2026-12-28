@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -263,10 +271,22 @@ private fun SourceRow(
     enabled: Boolean = true,
     onClick: () -> Unit = {},
 ) {
+    val unavailableState = stringResource(R.string.library_a11y_source_unavailable)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .minimumInteractiveComponentSize()
+            .then(
+                if (enabled) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier.semantics {
+                        role = Role.Button
+                        stateDescription = unavailableState
+                        disabled()
+                    }
+                },
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -609,7 +629,8 @@ private fun FolderBrowser(state: LibraryAddUiState, viewModel: LibraryAddViewMod
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { viewModel.onIntent(LibraryAddIntent.EnterFolder(name)) }
+                            .minimumInteractiveComponentSize()
+                            .clickable(role = Role.Button) { viewModel.onIntent(LibraryAddIntent.EnterFolder(name)) }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -622,9 +643,17 @@ private fun FolderBrowser(state: LibraryAddUiState, viewModel: LibraryAddViewMod
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             contentAlignment = Alignment.CenterEnd,
         ) {
+            val connectDisabledState = when {
+                state.busy -> stringResource(R.string.library_a11y_connect_disabled_scanning)
+                !state.libraryFound -> stringResource(R.string.library_a11y_connect_disabled_no_library)
+                else -> null
+            }
             Button(
                 onClick = { viewModel.onIntent(LibraryAddIntent.ConfirmFolder) },
                 enabled = state.libraryFound && !state.busy,
+                modifier = Modifier.semantics {
+                    if (connectDisabledState != null) stateDescription = connectDisabledState
+                },
             ) {
                 Text(
                     if (state.busy) {
@@ -648,7 +677,11 @@ private fun BusyRow(status: String) {
     ) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            status,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 

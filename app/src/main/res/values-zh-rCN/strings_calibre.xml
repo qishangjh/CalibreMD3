@@ -104,4 +104,11 @@
     <string name="calibre_sync_up_to_date">书库已是最新</string>
     <string name="calibre_error_onedrive_unauthorized">OneDrive 尚未授权或授权已失效</string>
     <string name="calibre_cover_retry">点击重试</string>
+    <string name="calibre_a11y_view_mode_state_grid">网格视图</string>
+    <string name="calibre_a11y_view_mode_state_list">列表视图</string>
+    <string name="calibre_a11y_filter_selected">已选：%1$s</string>
+    <string name="calibre_a11y_filter_none">未筛选</string>
+    <string name="calibre_a11y_sort_current">当前排序：%1$s</string>
+    <string name="calibre_a11y_disabled_no_format">请先选择可用格式</string>
+    <string name="calibre_a11y_cover_retry_action">重新加载封面</string>
 </resources>

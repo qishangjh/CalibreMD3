@@ -104,4 +104,11 @@
     <string name="calibre_sync_up_to_date">Library is up to date</string>
     <string name="calibre_error_onedrive_unauthorized">OneDrive is not authorized or authorization has expired</string>
     <string name="calibre_cover_retry">Tap to retry</string>
+    <string name="calibre_a11y_view_mode_state_grid">Grid view</string>
+    <string name="calibre_a11y_view_mode_state_list">List view</string>
+    <string name="calibre_a11y_filter_selected">Selected: %1$s</string>
+    <string name="calibre_a11y_filter_none">No filter</string>
+    <string name="calibre_a11y_sort_current">Current sort: %1$s</string>
+    <string name="calibre_a11y_disabled_no_format">Select an available format first</string>
+    <string name="calibre_a11y_cover_retry_action">Retry loading cover</string>
 </resources>
