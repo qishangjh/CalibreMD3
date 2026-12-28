@@ -164,6 +164,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 
 - 决策：**方案 A 外挂书库域**；一本书多格式；OneDrive 必须；legado 的阅读进度/标注**不**写回 Calibre。
 - 设计与移植对照：`docs/dev/calibre-md3/sync-engine-design.md`（源算法来自 `qishangjh/Calibre-Cloud-Format-Sync`）。
+- 上游同步（手动版，每两周/发版前一次）：`docs/dev/calibre-md3/上游同步操作手册.md`——建 `sync/upstream-YYYYMMDD` 分支 → `merge --no-ff upstream/main` → PR 走现有 `Verify`+`Auto Build` 门禁 → 合并选 **Create a merge commit**；不要 squash、不要 `submodule update --remote`。
 - 已完成 S1：`domain/model/CalibreSyncModels.kt`、`data/source/calibre/sync/{SyncSqlDb,SyncPlanner,SqlSyncStateStore}.kt`（JVM 可测）、
   `AndroidSyncSqlDb.kt`（平台实现），`tools/jvm-verify` 新增 21 例全绿。
 - 下一步 S2：`SyncEngine.run` 执行器（快照 / 计划 / 上传下载 / 冲突入队 / 回收站 / 熔断 / 记基线 + 历史）与仿真远端单测；
