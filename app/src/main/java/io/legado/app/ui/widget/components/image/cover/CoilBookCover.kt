@@ -61,6 +61,7 @@ import androidx.core.graphics.withSave
 import coil3.Image
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import io.legado.app.constant.AppLog
 import io.legado.app.core.ui.morph.BookCoverMorphAnchors
 import io.legado.app.help.coil.DefaultCoverPath
 import io.legado.app.help.coil.isDefaultCoverPath
@@ -141,6 +142,15 @@ fun BookCoverImage(
             path.isNullOrBlank() ||
             path == DefaultCoverPath
     val finalPath = if (useDefault) null else path
+    LaunchedEffect(path, finalPath) {
+        if (finalPath == null) {
+            AppLog.put(
+                "封面占位 blank=${path.isNullOrBlank()} useDefaultCover=${coverSettings.useDefaultCover} " +
+                    "ignoreUseDefault=$ignoreUseDefaultCover isDefaultPath=${path == DefaultCoverPath} " +
+                    "path=${path?.take(120)}"
+            )
+        }
+    }
     val defaultCoverPaths =
         if (isNight) coverSettings.defaultCoverDark else coverSettings.defaultCover
 
@@ -270,6 +280,10 @@ fun BookCoverImage(
                     onLoadFinish?.invoke()
                 },
                 onError = {
+                    AppLog.put(
+                        "封面加载失败 path=${finalPath?.take(120)} " +
+                            "err=${it.result.throwable::class.java.simpleName}: ${it.result.throwable.message}"
+                    )
                     isOnlineCoverLoaded = false
                     onlineCoverLoadFailed = true
                     // A custom cover might already be painted as the loading placeholder.
