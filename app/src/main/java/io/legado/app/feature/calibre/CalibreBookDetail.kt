@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,12 +47,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.legado.app.R
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
 import io.legado.app.ui.widget.components.topbar.GlassSmallTopAppBar
@@ -92,9 +93,8 @@ fun CalibreBookDetailScreen(
     onTagClick: (String) -> Unit,
     loadCover: suspend (Long, String?) -> ImageBitmap?,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
-        value = loadCover(book.id, book.coverPath)
-    }
+    var coverReloadKey by rememberSaveable(book.id) { mutableStateOf(0) }
+    val coverState by rememberCoverState(book.id, book.coverPath, sourceKey, loadCover, coverReloadKey)
     var expandedIntro by rememberSaveable(book.id) { mutableStateOf(false) }
     var showFormatSheet by rememberSaveable(book.id) { mutableStateOf(false) }
     var showShelfSheet by rememberSaveable(book.id) { mutableStateOf(false) }
@@ -117,7 +117,7 @@ fun CalibreBookDetailScreen(
             AppScaffold(
                 topBar = {
                     GlassSmallTopAppBar(
-                        title = "书籍详情",
+                        title = stringResource(R.string.calibre_detail_title),
                         navigationIcon = { TopBarNavigationButton(onClick = onBack) },
                     )
                 },
@@ -145,26 +145,45 @@ fun CalibreBookDetailScreen(
                                     .width(104.dp)
                                     .aspectRatio(0.68f),
                             ) {
+                                val cover = coverState
+                                val coverFailed = cover is CalibreCoverUiState.Error
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .then(
+                                            if (coverFailed) {
+                                                Modifier.clickable { coverReloadKey += 1 }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    val bitmap = cover
-                                    if (bitmap != null) {
+                                    if (cover is CalibreCoverUiState.Success) {
                                         Image(
-                                            bitmap = bitmap,
-                                            contentDescription = "《${book.title}》封面",
+                                            bitmap = cover.bitmap,
+                                            contentDescription = stringResource(R.string.calibre_cover_desc, book.title),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.matchParentSize(),
                                         )
                                     } else {
-                                        Text(
-                                            text = book.title.take(1),
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = book.title.take(1),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            if (coverFailed) {
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    text = stringResource(R.string.calibre_cover_retry),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -214,7 +233,7 @@ fun CalibreBookDetailScreen(
                                         },
                                     ) {
                                         Text(
-                                            text = if (anyInShelf) "已在书架" else "未加入",
+                                            text = if (anyInShelf) stringResource(R.string.calibre_in_shelf) else stringResource(R.string.calibre_not_in_shelf),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (anyInShelf) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -237,7 +256,7 @@ fun CalibreBookDetailScreen(
                         ) {
                             QuickAction(
                                 icon = Icons.Default.BookmarkAdd,
-                                label = if (anyInShelf) "已在书架" else "加入书架",
+                                label = if (anyInShelf) stringResource(R.string.calibre_in_shelf) else stringResource(R.string.calibre_add_to_shelf),
                                 modifier = Modifier.weight(1f),
                                 enabled = anyInShelf || selectedFormat != null,
                                 onClick = {
@@ -246,13 +265,13 @@ fun CalibreBookDetailScreen(
                             )
                             QuickAction(
                                 icon = Icons.Default.Timeline,
-                                label = "阅读记录",
+                                label = stringResource(R.string.calibre_reading_history),
                                 modifier = Modifier.weight(1f),
                                 onClick = { showRecordSheet = true },
                             )
                             QuickAction(
                                 icon = Icons.Default.Shuffle,
-                                label = "换源",
+                                label = stringResource(R.string.calibre_find_source),
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     showSourceSheet = true
@@ -261,7 +280,7 @@ fun CalibreBookDetailScreen(
                             )
                             QuickAction(
                                 icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                label = "格式",
+                                label = stringResource(R.string.calibre_format),
                                 modifier = Modifier.weight(1f),
                                 onClick = { showFormatSheet = true },
                                 caption = selectedFormat,
@@ -283,7 +302,7 @@ fun CalibreBookDetailScreen(
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "阅读记录",
+                                        text = stringResource(R.string.calibre_reading_history),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
@@ -315,11 +334,18 @@ fun CalibreBookDetailScreen(
                                         )
                                     }
                                     Spacer(Modifier.height(8.dp))
+                                    val chapterProgress = if (detailReading.totalChapters > 0) {
+                                        stringResource(
+                                            R.string.calibre_chapter_progress_suffix,
+                                            detailReading.chapterIndex + 1,
+                                            detailReading.totalChapters,
+                                        )
+                                    } else {
+                                        ""
+                                    }
                                     val chapterText = buildString {
                                         append("${detailReading.percent}%")
-                                        if (detailReading.totalChapters > 0) {
-                                            append(" · 第 ${detailReading.chapterIndex + 1}/${detailReading.totalChapters} 章")
-                                        }
+                                        append(chapterProgress)
                                         detailReading.chapterTitle?.takeIf { it.isNotBlank() }?.let {
                                             append(" · $it")
                                         }
@@ -334,14 +360,18 @@ fun CalibreBookDetailScreen(
                                     if (detailReading.lastReadTime > 0) {
                                         Spacer(Modifier.height(4.dp))
                                         Text(
-                                            text = "上次阅读 ${formatTime(detailReading.lastReadTime)}",
+                                            text = stringResource(R.string.calibre_last_read, formatTime(detailReading.lastReadTime)),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 } else {
                                     Text(
-                                        text = if (anyInShelf) "暂无阅读记录，点此继续阅读" else "加入书架后可记录阅读进度",
+                                        text = if (anyInShelf) {
+                                            stringResource(R.string.calibre_no_reading_tap)
+                                        } else {
+                                            stringResource(R.string.calibre_add_shelf_to_track)
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -353,12 +383,18 @@ fun CalibreBookDetailScreen(
                         val seriesText = book.series?.let { series ->
                             if (book.seriesIndex > 0) "$series  #${formatIndex(book.seriesIndex)}" else series
                         }
+                        val metaSeries = stringResource(R.string.calibre_meta_series)
+                        val metaPublisher = stringResource(R.string.calibre_meta_publisher)
+                        val metaLanguage = stringResource(R.string.calibre_meta_language)
+                        val metaYear = stringResource(R.string.calibre_meta_year)
+                        val metaFormats = stringResource(R.string.calibre_meta_formats)
+                        val listSeparator = stringResource(R.string.calibre_list_separator)
                         val metaRows = buildList {
-                            seriesText?.let { add("系列" to it) }
-                            book.publisher?.takeIf { it.isNotBlank() }?.let { add("出版社" to it) }
-                            book.languages.joinToString("、").takeIf { it.isNotBlank() }?.let { add("语言" to it) }
-                            book.year?.let { add("年份" to it) }
-                            book.formats.joinToString(" / ").takeIf { it.isNotBlank() }?.let { add("格式" to it) }
+                            seriesText?.let { add(metaSeries to it) }
+                            book.publisher?.takeIf { it.isNotBlank() }?.let { add(metaPublisher to it) }
+                            book.languages.joinToString(listSeparator).takeIf { it.isNotBlank() }?.let { add(metaLanguage to it) }
+                            book.year?.let { add(metaYear to it) }
+                            book.formats.joinToString(" / ").takeIf { it.isNotBlank() }?.let { add(metaFormats to it) }
                         }
                         if (metaRows.isNotEmpty()) {
                             Spacer(Modifier.height(14.dp))
@@ -383,7 +419,7 @@ fun CalibreBookDetailScreen(
                         // 标签
                         if (book.tagList.isNotEmpty()) {
                             Spacer(Modifier.height(18.dp))
-                            DetailSectionTitle("标签")
+                            DetailSectionTitle(stringResource(R.string.calibre_section_tags))
                             Spacer(Modifier.height(4.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -401,7 +437,7 @@ fun CalibreBookDetailScreen(
                         // 简介
                         if (book.intro.isNotBlank()) {
                             Spacer(Modifier.height(14.dp))
-                            DetailSectionTitle("简介")
+                            DetailSectionTitle(stringResource(R.string.calibre_section_intro))
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = book.intro,
@@ -413,7 +449,7 @@ fun CalibreBookDetailScreen(
                             if (book.intro.length > 120 || book.intro.count { it == '\n' } > 4) {
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                                     TextButton(onClick = { expandedIntro = !expandedIntro }) {
-                                        Text(if (expandedIntro) "收起" else "展开全部")
+                                        Text(if (expandedIntro) stringResource(R.string.calibre_collapse) else stringResource(R.string.calibre_expand))
                                     }
                                 }
                             }
@@ -421,7 +457,7 @@ fun CalibreBookDetailScreen(
 
                         // 选择版本
                         Spacer(Modifier.height(14.dp))
-                        DetailSectionTitle("选择版本")
+                        DetailSectionTitle(stringResource(R.string.calibre_section_versions))
                         Spacer(Modifier.height(8.dp))
                         book.formatDetails.forEach { format ->
                             val selected = selectedFormat.equals(format.format, ignoreCase = true)
@@ -462,7 +498,7 @@ fun CalibreBookDetailScreen(
                                     )
                                     if (inShelf) {
                                         Text(
-                                            text = "已在书架",
+                                            text = stringResource(R.string.calibre_in_shelf),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -491,7 +527,7 @@ fun CalibreBookDetailScreen(
                             }
                             if (selectedFormat == null) {
                                 Text(
-                                    text = "无可用格式",
+                                    text = stringResource(R.string.calibre_no_format),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(bottom = 6.dp),
@@ -516,10 +552,10 @@ fun CalibreBookDetailScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 val label = when {
-                                    selectedFormat == null -> "无可用格式"
-                                    loading -> "下载中…"
-                                    selectedInShelf -> "继续阅读"
-                                    else -> "下载并阅读"
+                                    selectedFormat == null -> stringResource(R.string.calibre_no_format)
+                                    loading -> stringResource(R.string.calibre_downloading)
+                                    selectedInShelf -> stringResource(R.string.calibre_continue_reading)
+                                    else -> stringResource(R.string.calibre_download_and_read)
                                 }
                                 Text(label)
                             }
@@ -534,7 +570,7 @@ fun CalibreBookDetailScreen(
         AppModalBottomSheet(
             show = true,
             onDismissRequest = { showFormatSheet = false },
-            title = "选择格式",
+            title = stringResource(R.string.calibre_choose_format),
         ) {
             Column(
                 modifier = Modifier
@@ -567,7 +603,7 @@ fun CalibreBookDetailScreen(
                         Column(Modifier.weight(1f)) {
                             Text(format.format, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                text = formatSizeText(format.size) + if (inShelf) " · 已在书架" else "",
+                                text = formatSizeText(format.size) + if (inShelf) stringResource(R.string.calibre_in_shelf_suffix) else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -582,7 +618,7 @@ fun CalibreBookDetailScreen(
         AppModalBottomSheet(
             show = true,
             onDismissRequest = { showShelfSheet = false },
-            title = "已在书架",
+            title = stringResource(R.string.calibre_in_shelf),
         ) {
             Column(
                 modifier = Modifier
@@ -602,7 +638,7 @@ fun CalibreBookDetailScreen(
                             Text(entry.format, style = MaterialTheme.typography.bodyLarge)
                             val remember = entry.chapterTitle?.takeIf { it.isNotBlank() }
                             Text(
-                                text = remember ?: "尚未开始阅读",
+                                text = remember ?: stringResource(R.string.calibre_not_started),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -612,13 +648,13 @@ fun CalibreBookDetailScreen(
                         TextButton(onClick = {
                             showShelfSheet = false
                             onOpenShelf(entry.format)
-                        }) { Text("继续阅读") }
-                        TextButton(onClick = { onRemoveFromShelf(entry.format) }) { Text("移除") }
+                        }) { Text(stringResource(R.string.calibre_continue_reading)) }
+                        TextButton(onClick = { onRemoveFromShelf(entry.format) }) { Text(stringResource(R.string.calibre_remove)) }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "移除只删除本地书架记录，不影响云端书库。",
+                    text = stringResource(R.string.calibre_remove_shelf_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -630,7 +666,7 @@ fun CalibreBookDetailScreen(
         AppModalBottomSheet(
             show = true,
             onDismissRequest = { showRecordSheet = false },
-            title = "阅读记录",
+            title = stringResource(R.string.calibre_reading_history),
         ) {
             Column(
                 modifier = Modifier
@@ -641,14 +677,22 @@ fun CalibreBookDetailScreen(
                 val reading = detailReading
                 if (reading == null) {
                     Text(
-                        text = if (anyInShelf) "暂无阅读记录" else "加入书架后可记录阅读进度",
+                        text = if (anyInShelf) stringResource(R.string.calibre_no_reading) else stringResource(R.string.calibre_add_shelf_to_track),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
+                    val recordProgress = if (reading.totalChapters > 0) {
+                        stringResource(
+                            R.string.calibre_chapter_progress_suffix,
+                            reading.chapterIndex + 1,
+                            reading.totalChapters,
+                        )
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "${reading.format} · ${reading.percent}%" +
-                            if (reading.totalChapters > 0) " · 第 ${reading.chapterIndex + 1}/${reading.totalChapters} 章" else "",
+                        text = "${reading.format} · ${reading.percent}%" + recordProgress,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     reading.chapterTitle?.takeIf { it.isNotBlank() }?.let {
@@ -658,7 +702,7 @@ fun CalibreBookDetailScreen(
                     if (reading.lastReadTime > 0) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "上次阅读 ${formatTime(reading.lastReadTime)}",
+                            stringResource(R.string.calibre_last_read, formatTime(reading.lastReadTime)),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -670,7 +714,7 @@ fun CalibreBookDetailScreen(
                             onOpenShelf(reading.format)
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("继续阅读") }
+                    ) { Text(stringResource(R.string.calibre_continue_reading)) }
                 }
             }
         }
@@ -680,7 +724,7 @@ fun CalibreBookDetailScreen(
         AppModalBottomSheet(
             show = true,
             onDismissRequest = { showSourceSheet = false },
-            title = "换源 · 书源",
+            title = stringResource(R.string.calibre_find_source_title),
         ) {
             Column(
                 modifier = Modifier
@@ -694,12 +738,15 @@ fun CalibreBookDetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("正在书源中搜索「${book.title}」…", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                stringResource(R.string.calibre_find_source_searching, book.title),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                     }
                     sourceCandidates.isEmpty() && sourceSearched -> {
                         Text(
-                            text = "未在已启用的书源中找到同名书籍",
+                            text = stringResource(R.string.calibre_find_source_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

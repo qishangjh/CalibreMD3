@@ -1,8 +1,11 @@
 package io.legado.app.feature.calibre
 
+import android.app.Application
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.legado.app.R
+import io.legado.app.base.BaseViewModel
 import io.legado.app.data.repository.CalibreShelfRepository
 import io.legado.app.data.repository.CalibreSourceManager
 import io.legado.app.data.source.calibre.CalibreBookLauncher
@@ -48,12 +51,13 @@ private const val QUERY_DEBOUNCE_MS = 300L
 
 /** 书库页状态宿主：经来源管理器与 Gateway 访问书库，不直连 DAO/网络。 */
 class CalibreViewModel(
+    app: Application,
     private val sources: CalibreSourceManager,
     private val authorizer: OneDriveAuthorizer,
     private val covers: CalibreCoverLoader,
     private val shelfRepository: CalibreShelfRepository,
     private val searchBooks: SearchBooksUseCase,
-) : ViewModel() {
+) : BaseViewModel(app) {
 
     private val _uiState = MutableStateFlow(CalibreUiState())
     val uiState: StateFlow<CalibreUiState> = _uiState.asStateFlow()
@@ -77,7 +81,10 @@ class CalibreViewModel(
         viewModelScope.launch {
             val initError = runCatching { withContext(Dispatchers.IO) { sources.init() } }.exceptionOrNull()
             if (initError != null) {
-                _uiState.update { it.copy(errorMessage = "读取书库配置失败：${initError.localizedMessage ?: "未知错误"}") }
+                _uiState.update { it.copy(errorMessage = context.getString(
+                    R.string.calibre_error_load_config,
+                    initError.localizedMessage ?: context.getString(R.string.calibre_error_unknown),
+                )) }
                 return@launch
             }
             syncSourceState()
@@ -170,12 +177,17 @@ class CalibreViewModel(
                 throw e
             } catch (e: Exception) {
                 updateIfCurrent(gen) {
-                    it.copy(errorMessage = "切换书库失败：${e.localizedMessage ?: "未知错误"}")
+                    it.copy(
+                        errorMessage = context.getString(
+                            R.string.calibre_error_switch_source,
+                            e.localizedMessage ?: context.getString(R.string.calibre_error_unknown),
+                        ),
+                    )
                 }
                 return@launch
             }
             if (!selected) {
-                updateIfCurrent(gen) { it.copy(errorMessage = "切换书库失败：书库不存在") }
+                updateIfCurrent(gen) { it.copy(errorMessage = context.getString(R.string.calibre_error_switch_missing)) }
                 return@launch
             }
             filter = defaultFilter()
@@ -227,7 +239,10 @@ class CalibreViewModel(
                 _uiState.update {
                     it.copy(
                         auth = null,
-                        errorMessage = "OneDrive 授权失败：${e.localizedMessage ?: "请重试"}",
+                        errorMessage = context.getString(
+                            R.string.calibre_error_onedrive_auth,
+                            e.localizedMessage ?: context.getString(R.string.calibre_error_retry),
+                        ),
                     )
                 }
             }
@@ -249,7 +264,7 @@ class CalibreViewModel(
                 val runtime = sources.activeRuntime()
                 if (runtime == null || sources.activeId.value != sourceKey) {
                     // 抛出而非返回 null：来源切换/不可用属于临时失败，不应记 missing
-                    throw IllegalStateException("书库不可用")
+                    throw IllegalStateException(context.getString(R.string.calibre_error_library_unavailable))
                 }
                 runtime.gateway.cover(bookId, coverPath)
             }
@@ -289,8 +304,8 @@ class CalibreViewModel(
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
                 val ui = withContext(Dispatchers.IO) {
-                    val runtime = sources.activeRuntime() ?: throw IllegalStateException("尚未选择书库")
-                    val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException("书籍不存在，请刷新书库")
+                    val runtime = sources.activeRuntime() ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_library))
+                    val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException(context.getString(R.string.calibre_error_book_missing))
                     toUiItem(book)
                 }
                 _uiState.update {
@@ -309,7 +324,12 @@ class CalibreViewModel(
                 _uiState.update { it.copy(loadingBookId = null) }
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = e.localizedMessage ?: "无法打开书籍") }
+                _uiState.update {
+                    it.copy(
+                        loadingBookId = null,
+                        errorMessage = e.localizedMessage ?: context.getString(R.string.calibre_error_open_book),
+                    )
+                }
             }
         }
     }
@@ -371,11 +391,11 @@ class CalibreViewModel(
     }
 
     private suspend fun prepareBook(bookId: Long, format: String?): Pair<String, String> {
-        val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+        val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_format))
         return withContext(Dispatchers.IO) {
-            val sourceId = sources.activeId.value ?: throw IllegalStateException("尚未选择书库")
-            val runtime = sources.activeRuntime() ?: throw IllegalStateException("尚未选择书库")
-            val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException("书籍不存在，请刷新书库")
+            val sourceId = sources.activeId.value ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_library))
+            val runtime = sources.activeRuntime() ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_library))
+            val book = runtime.gateway.findBook(bookId) ?: throw IllegalStateException(context.getString(R.string.calibre_error_book_missing))
             val bookUrl = runtime.launcher.prepare(book, chosen)
             // 回写 Calibre 元数据（标签/作者/简介），修复本地导入后元数据缺失、无标签
             shelfRepository.applyMetadata(bookUrl, book)
@@ -383,23 +403,41 @@ class CalibreViewModel(
         }
     }
 
-    private fun handleBookFailure(e: Exception, prefix: String) {
+    private fun handleBookFailure(e: Exception, @StringRes prefixRes: Int) {
         when (e) {
             is OneDriveAuthRequiredException -> {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = "授权失效，请重新授权") }
+                _uiState.update {
+                    it.copy(loadingBookId = null, errorMessage = context.getString(R.string.calibre_error_auth_expired))
+                }
                 beginOneDriveAuth()
             }
             is SourceAuthRequiredException -> {
-                _uiState.update { it.copy(loadingBookId = null, errorMessage = "认证失败，请检查来源的账号和密码") }
+                _uiState.update {
+                    it.copy(loadingBookId = null, errorMessage = context.getString(R.string.calibre_error_auth_failed))
+                }
             }
             is LibrarySourceException -> {
                 _uiState.update {
-                    it.copy(loadingBookId = null, errorMessage = "$prefix：${e.localizedMessage ?: "下载失败"}")
+                    it.copy(
+                        loadingBookId = null,
+                        errorMessage = context.getString(
+                            R.string.calibre_error_with_detail,
+                            context.getString(prefixRes),
+                            e.localizedMessage ?: context.getString(R.string.calibre_error_download_failed),
+                        ),
+                    )
                 }
             }
             else -> {
                 _uiState.update {
-                    it.copy(loadingBookId = null, errorMessage = "$prefix：${e.localizedMessage ?: "下载或导入失败"}")
+                    it.copy(
+                        loadingBookId = null,
+                        errorMessage = context.getString(
+                            R.string.calibre_error_with_detail,
+                            context.getString(prefixRes),
+                            e.localizedMessage ?: context.getString(R.string.calibre_error_download_import_failed),
+                        ),
+                    )
                 }
             }
         }
@@ -409,7 +447,7 @@ class CalibreViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
-                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_format))
                 val (sourceId, bookUrl) = prepareBook(bookId, chosen)
                 shelfRepository.saveLink(sourceId, bookId, chosen, bookUrl)
                 _uiState.update {
@@ -427,7 +465,7 @@ class CalibreViewModel(
                 _uiState.update { it.copy(loadingBookId = null) }
                 throw e
             } catch (e: Exception) {
-                handleBookFailure(e, "无法打开书籍")
+                handleBookFailure(e, R.string.calibre_error_open_book)
             }
         }
     }
@@ -438,7 +476,7 @@ class CalibreViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(loadingBookId = bookId, errorMessage = null) }
             try {
-                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException("该书没有可用格式")
+                val chosen = resolveFormat(bookId, format) ?: throw IllegalStateException(context.getString(R.string.calibre_error_no_format))
                 val (sourceId, bookUrl) = prepareBook(bookId, chosen)
                 shelfRepository.saveLink(sourceId, bookId, chosen, bookUrl)
                 _uiState.update { it.copy(loadingBookId = null) }
@@ -447,7 +485,7 @@ class CalibreViewModel(
                 _uiState.update { it.copy(loadingBookId = null) }
                 throw e
             } catch (e: Exception) {
-                handleBookFailure(e, "加入书架失败")
+                handleBookFailure(e, R.string.calibre_error_add_to_shelf)
             }
         }
     }
@@ -526,7 +564,10 @@ class CalibreViewModel(
                     sourceSearching = false,
                     sourceSearched = true,
                     errorMessage = if (failure != null && collected.isEmpty()) {
-                        "换源搜索失败：${failure.localizedMessage ?: "请稍后重试"}"
+                        context.getString(
+                            R.string.calibre_error_source_search,
+                            failure.localizedMessage ?: context.getString(R.string.calibre_error_try_later),
+                        )
                     } else {
                         it.errorMessage
                     },
@@ -573,18 +614,18 @@ class CalibreViewModel(
             if (result.updated) covers.clearMissing()
             val message = when {
                 result.error != null -> if (result.usedCachedSnapshot) {
-                    "使用上次同步的书库：${result.error}"
+                    context.getString(R.string.calibre_sync_using_cached, result.error)
                 } else {
-                    "同步失败：${result.error}"
+                    context.getString(R.string.calibre_sync_failed, result.error)
                 }
                 result.updated -> if (result.truncated) {
-                    "已同步 ${result.bookCount} 本书（目录超过上限，结果可能不完整）"
+                    context.getString(R.string.calibre_sync_done_truncated, result.bookCount)
                 } else {
-                    "已同步 ${result.bookCount} 本书"
+                    context.getString(R.string.calibre_sync_done, result.bookCount)
                 }
                 // 快照未变化时静默结束，不打断浏览
                 hasSnapshot -> null
-                else -> "书库已是最新"
+                else -> context.getString(R.string.calibre_sync_up_to_date)
             }
             if (message != null) {
                 updateIfCurrent(gen) { it.copy(syncMessage = message) }
@@ -607,16 +648,28 @@ class CalibreViewModel(
             throw e
         } catch (e: OneDriveAuthRequiredException) {
             updateIfCurrent(gen) {
-                it.copy(refreshing = false, loading = false, errorMessage = "OneDrive 尚未授权或授权已失效")
+                it.copy(
+                refreshing = false,
+                loading = false,
+                errorMessage = context.getString(R.string.calibre_error_onedrive_unauthorized),
+            )
             }
             if (gen == loadGeneration) beginOneDriveAuth()
         } catch (e: SourceAuthRequiredException) {
             updateIfCurrent(gen) {
-                it.copy(refreshing = false, loading = false, errorMessage = "认证失败，请检查来源的账号和密码")
+                it.copy(
+                refreshing = false,
+                loading = false,
+                errorMessage = context.getString(R.string.calibre_error_auth_failed),
+            )
             }
         } catch (e: Exception) {
             updateIfCurrent(gen) {
-                it.copy(refreshing = false, loading = false, errorMessage = e.localizedMessage ?: "同步失败")
+                it.copy(
+                refreshing = false,
+                loading = false,
+                errorMessage = e.localizedMessage ?: context.getString(R.string.calibre_sync_failed_short),
+            )
             }
         }
     }
@@ -676,7 +729,7 @@ class CalibreViewModel(
                     loading = false,
                     loadingMore = false,
                     refreshing = false,
-                    errorMessage = "认证失败，请检查来源的账号和密码",
+                    errorMessage = context.getString(R.string.calibre_error_auth_failed),
                 )
             }
         } catch (e: Exception) {
@@ -722,7 +775,9 @@ class CalibreViewModel(
                 updateIfCurrent(gen) { it.copy(loadingMore = false) }
                 if (gen == loadGeneration) beginOneDriveAuth()
             } catch (e: SourceAuthRequiredException) {
-                updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = "认证失败，请检查来源的账号和密码") }
+                updateIfCurrent(gen) {
+                    it.copy(loadingMore = false, errorMessage = context.getString(R.string.calibre_error_auth_failed))
+                }
             } catch (e: Exception) {
                 updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = e.localizedMessage) }
             } finally {
@@ -776,6 +831,28 @@ class CalibreViewModel(
             )
         }.toImmutableList()
 
+    private fun toUiItem(book: CalibreBook): CalibreBookUiItem {
+        val separator = context.getString(R.string.calibre_list_separator)
+        return CalibreBookUiItem(
+            id = book.id,
+            title = book.title,
+            author = book.authors.joinToString(separator),
+            series = book.series,
+            seriesIndex = book.seriesIndex,
+            tags = book.tags.joinToString(separator),
+            rating = book.rating,
+            hasCover = book.hasCover,
+            coverPath = book.coverPath,
+            intro = book.intro,
+            publisher = book.publisher,
+            languages = book.languages.toImmutableList(),
+            year = book.timestamp.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) },
+            tagList = book.tags.toImmutableList(),
+            formats = book.formats.map { it.format }.toImmutableList(),
+            formatDetails = book.formats.map { CalibreFormatUi(it.format, it.name, it.size) }.toImmutableList(),
+        )
+    }
+
     private fun updateIfCurrent(gen: Int, transform: (CalibreUiState) -> CalibreUiState) {
         if (gen == loadGeneration) _uiState.update(transform)
     }
@@ -790,25 +867,6 @@ private fun LibrarySourceType.displayLabel(): String = when (this) {
 
 private fun defaultFilter(): LibFilter =
     LibFilter(sort = LibSort.TIMESTAMP, descending = true, limit = PAGE_SIZE)
-
-private fun toUiItem(book: CalibreBook): CalibreBookUiItem = CalibreBookUiItem(
-    id = book.id,
-    title = book.title,
-    author = book.authors.joinToString("、"),
-    series = book.series,
-    seriesIndex = book.seriesIndex,
-    tags = book.tags.joinToString("、"),
-    rating = book.rating,
-    hasCover = book.hasCover,
-    coverPath = book.coverPath,
-    intro = book.intro,
-    publisher = book.publisher,
-    languages = book.languages.toImmutableList(),
-    year = book.timestamp.take(4).takeIf { it.length == 4 && it.all(Char::isDigit) },
-    tagList = book.tags.toImmutableList(),
-    formats = book.formats.map { it.format }.toImmutableList(),
-    formatDetails = book.formats.map { CalibreFormatUi(it.format, it.name, it.size) }.toImmutableList(),
-)
 
 private fun LibFacets.toUi(): CalibreFacetsUi = CalibreFacetsUi(
     authors = authors.toImmutableList(),
