@@ -177,7 +177,27 @@ class CoverFetcher(
                 markFailed(url)
                 // 网络彻底失败（断网/源挂）时回退到本书别名缓存：
                 // 只要这本书曾经成功加载过封面，弱网/断网下仍显示上次缓存的封面，而不是灰图。
-                fallbackCachedCover(bookUrl, isManga, options)?.let { return it }
+                if (!isManga && bookUrl != null) {
+                    val stale = withContext(Dispatchers.IO) {
+                        CoverFileCache.readByBookUrl(bookUrl)?.let { f ->
+                            try {
+                                if (f.length() in 1..20L * 1024 * 1024) f.readBytes() else null
+                            } catch (ex: Exception) {
+                                null
+                            }
+                        }
+                    }
+                    if (stale != null) {
+                        return SourceFetchResult(
+                            source = ImageSource(
+                                source = Buffer().write(stale),
+                                fileSystem = options.fileSystem
+                            ),
+                            mimeType = null,
+                            dataSource = DataSource.DISK
+                        )
+                    }
+                }
                 throw e
             }
         }
@@ -209,16 +229,6 @@ class CoverFetcher(
             } ?: throw IOException("图片解密失败")
         }
 
-        // 防盗链页面/JSON 错误页可能以 200 返回，不能当成封面写入持久缓存，
-        // 否则书架与详情页会永久命中同一份坏文件（即使之后书源恢复也只显示灰图）。
-        // 与网络失败路径一致：进入 5 分钟冷却，并回退到本书上次成功缓存的封面。
-        if (!isLikelyCoverImage(decodedBytes)) {
-            val invalid = IOException("封面响应不是有效图片: $url")
-            markFailed(url)
-            fallbackCachedCover(bookUrl, isManga, options)?.let { return it }
-            throw invalid
-        }
-
         clearFailure(url)
         // 网络/OkHttp 缓存/解密完成后，按原始 URL 精确键 + bookUrl 别名键双写持久缓存：
         // 下次冷启动由 CoverInterceptor 快速路径直接命中；书源刷新换了带 token 的新链接时，
@@ -234,34 +244,6 @@ class CoverFetcher(
             mimeType = null,
             dataSource = if (fromCache) DataSource.DISK else DataSource.NETWORK
         )
-    }
-
-    /** 网络失败或响应非图片时，回退到本书别名指向的上次成功封面；无可用旧封面返回 null */
-    private suspend fun fallbackCachedCover(
-        bookUrl: String?,
-        isManga: Boolean,
-        options: Options,
-    ): SourceFetchResult? {
-        if (isManga || bookUrl == null) return null
-        val stale = withContext(Dispatchers.IO) {
-            CoverFileCache.readByBookUrl(bookUrl)?.let { f ->
-                try {
-                    if (f.length() in 1..20L * 1024 * 1024) f.readBytes() else null
-                } catch (ex: Exception) {
-                    null
-                }
-            }
-        }
-        return stale?.let { bytes ->
-            SourceFetchResult(
-                source = ImageSource(
-                    source = Buffer().write(bytes),
-                    fileSystem = options.fileSystem
-                ),
-                mimeType = null,
-                dataSource = DataSource.DISK
-            )
-        }
     }
 
     class Factory(
