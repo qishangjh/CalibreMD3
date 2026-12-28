@@ -378,4 +378,47 @@ class OpdsLibraryGatewayTest {
             server.close()
         }
     }
+
+    @Test
+    fun `gateway keeps only whitelisted formats and retains books without formats`() = runBlocking {
+        val feed = """<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>混合格式书</title>
+    <id>urn:mix:1</id>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/get/epub/1"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/octet-stream" href="/download/book.mobi"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/octet-stream" href="/download/raw"/>
+    <link rel="http://opds-spec.org/acquisition" type="" href="/get/pdf/2"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/x-made-up" href="/download/blob"/>
+  </entry>
+  <entry>
+    <title>无可用格式</title>
+    <id>urn:mix:2</id>
+    <link rel="http://opds-spec.org/acquisition" type="application/octet-stream" href="/download/raw"/>
+  </entry>
+</feed>"""
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/feed") { exchange ->
+            val bytes = feed.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/atom+xml")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val gateway = OpdsLibraryGateway(OpdsClient(OkHttpTransport(), baseUrl, "", ""), "$baseUrl/feed")
+            val result = gateway.refresh()
+            assertNull(result.error)
+            assertEquals(2, result.bookCount)
+            val mixed = gateway.books(LibFilter(query = "混合格式书")).books.single()
+            assertEquals(listOf("EPUB", "MOBI", "PDF"), mixed.formats.map { it.format })
+            assertTrue(mixed.formats.none { it.format == "FILE" || it.format == "OCTETSTREAM" })
+            val empty = gateway.books(LibFilter(query = "无可用格式")).books.single()
+            assertTrue(empty.formats.isEmpty())
+            assertFalse(gateway.facets().formats.any { it == "FILE" || it == "OCTETSTREAM" })
+        } finally {
+            server.stop(0)
+        }
+    }
 }
