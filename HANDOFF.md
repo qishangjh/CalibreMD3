@@ -132,17 +132,19 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - `:app:compileAppCoreDebugKotlin`、`:app:assembleAppCoreDebug` 通过
 - APK：`app/build/outputs/apk/appCore/debug/app-app-core-universal-debug.apk`（同时拷到 `/workspace/CalibreMD3-appCore-universal-debug.apk`，未入库）
 
+- 定制改动自检：`python3 tools/check-custom-files.py`（只读；校验 `PATCHES.md` 覆盖率、四语言字符串 key 一致、硬编码中文 0、死路由 0；同步上游与发版前各跑一次）
+
 样例书库在 `app/src/test/resources/calibre/{sample-library,minimal-library}/`（8 本，含多作者/系列/标签/多格式/无封面/零字节/注入字符），JVM 测试直接以 sqlite-jdbc 只读打开。
 
 ## 7. 已知限制与下一步
 
 **当前限制**
 - 未在真机验证：无 GMS 设备冷启动、OneDrive 真机授权与 ≥20MB EPUB 下载稳定性、5000 本列表性能压测（无设备环境）
-- 封面仍是占位图，未接按需缓存；来源配置不能编辑（只能删后重加）；WebDAV 只有 Basic
+- 来源配置不能编辑（只能删后重加）；封面支持按需加载、缓存与失败重试，但无手动换图/本地封面设置；WebDAV/OPDS 支持 Basic 与 Digest（MD5/SHA-256）
 - 下载无进度条、不可取消、无断点续传（Range 能力已在传输层/BlobStore 就绪，未接入 Launcher 与 UI）
 - OPDS 目录无“全部图书”入口时兜底结果可能不全集；未连真实 Content Server / Komga / Kavita 实测（均用仿真服务器验证）
 - 阅读进度/书架跨设备同步未接（Legado 自身同步链路未与此书库关联）
-- 仅 `appCore` 变体与 debug 构建验证过；自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
+- 正式签名包由 CI `Auto Build` 产出（core/comic，签名密钥经仓库 secrets 注入）；本地自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
 
 **建议下一步（按优先级）**
 0. **先执行后续优化项目书**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`，按 P0 → P1 → P2 → P3 修复 12 项已复现缺陷与高风险问题，并持续同步上游）。Phase 0/1/2/3 已完成合并（`Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`、`Phase3审查意见.md`）；版本号已 bump 到 `1.1.1228`（`app/version.properties`，无 LETTER）；剩余：触发 `Release APK` 发布、发布说明、真机门禁（按 `docs/dev/calibre-md3/发布与真机验收清单.md`，含英文 locale 与 TalkBack 走查）。
