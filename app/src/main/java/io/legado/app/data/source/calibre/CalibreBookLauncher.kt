@@ -75,8 +75,10 @@ class CalibreBookLauncher(
             if (part.length() == 0L) {
                 throw IllegalStateException("正文下载失败或为空: $relativePath")
             }
-            // 远端声明的 uncompressed_size 可能与实际下载字节不一致（历史元数据/测试夹具），
-            // 下载成功且非空时以实际内容为准，不阻断阅读；缓存命中仍严格按 format.size 校验。
+            // 远端声明了大小（expectedSize > 0）时，下载字节数必须与元数据一致，避免把截断/过期的内容当成正文。
+            if (expectedSize > 0L && part.length() != expectedSize) {
+                throw IllegalStateException("正文大小校验失败: $relativePath")
+            }
             if (!part.renameTo(target)) {
                 try {
                     part.copyTo(target, overwrite = true)
