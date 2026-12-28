@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.util.UUID
 
 /**
  * 云书库封面的两级缓存：内存字节预算 LRU + 磁盘缓存（cacheDir/calibre-covers/<sourceId>/<bookId>.img）。
@@ -25,6 +26,12 @@ class CalibreCoverLoader(private val cacheDir: File) {
 
     /** 限制并发远端拉取数量，避免快速滚动时把封面请求排成长队。 */
     private val fetchSemaphore = Semaphore(MAX_CONCURRENT_FETCH)
+
+    /** 按文件路径分片的互斥锁，避免同一封面并发写入互相覆盖。 */
+    private val saveLocks = Array(SAVE_LOCK_STRIPES) { Any() }
+
+    private fun saveLock(file: File): Any =
+        saveLocks[(file.absolutePath.hashCode() and Int.MAX_VALUE) % saveLocks.size]
 
     fun memoryGet(sourceKey: String, bookId: Long): ImageBitmap? = memory.get(key(sourceKey, bookId))
 
@@ -98,20 +105,28 @@ class CalibreCoverLoader(private val cacheDir: File) {
     }.getOrNull()
 
     private fun save(file: File, bytes: ByteArray) {
-        val before = if (file.isFile) file.length() else 0L
         var written = false
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, file.name + CoverDiskCache.TMP_SUFFIX)
-            tmp.writeBytes(bytes)
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
+        synchronized(saveLock(file)) {
+            val before = if (file.isFile) file.length() else 0L
+            runCatching {
+                file.parentFile?.mkdirs()
+                // 唯一临时文件名且保持 .tmp 结尾，既能被 trimIfNeeded 跳过，也避免同封面并发覆盖。
+                val tmp = File(file.parentFile, file.name + "." + UUID.randomUUID() + CoverDiskCache.TMP_SUFFIX)
+                try {
+                    tmp.writeBytes(bytes)
+                    if (!tmp.renameTo(file)) {
+                        tmp.copyTo(file, overwrite = true)
+                        tmp.delete()
+                    }
+                    disk.touch(file)
+                    written = true
+                } catch (t: Throwable) {
+                    tmp.delete()
+                    throw t
+                }
             }
-            disk.touch(file)
-            written = true
+            if (written) disk.addBytes(file.length() - before)
         }
-        if (written) disk.addBytes(file.length() - before)
         disk.trimIfNeeded()
     }
 
@@ -121,5 +136,6 @@ class CalibreCoverLoader(private val cacheDir: File) {
         const val COVER_MEMORY_BUDGET_BYTES = 32L * 1024 * 1024
         const val MISSING_CACHE_SIZE = 512L
         const val MAX_CONCURRENT_FETCH = 5
+        const val SAVE_LOCK_STRIPES = 32
     }
 }
