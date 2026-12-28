@@ -1,6 +1,6 @@
 # CalibreMD3 交接文档（HANDOFF）
 
-> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-28，`main @ 23baa8d15` 已包含上游同步提交 `e4b529f9`、Phase 0/1/2/3 缺陷修复合并与交付说明归档；下一步为版本号、发布说明与真机门禁。
+> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-28，`main` 已包含上游同步提交 `e4b529f9`、Phase 0/1/2/3 缺陷修复合并与交付说明归档；版本号已 bump 到 `1.1.1228`，下一步为触发发布与真机验收（`docs/dev/calibre-md3/发布与真机验收清单.md`）。
 > 先读本文件，再按需查 `PATCHES.md`（上游改动登记与缺陷修复记录）与 `docs/dev/calibre-md3/`（原始需求书、审查报告、审查意见、各阶段任务书、后续优化项目书）。
 
 ## 1. 项目一句话
@@ -126,7 +126,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 ./gradlew :app:assembleAppCoreDebug $FLAGS
 ```
 
-当前验证基线（2026-12-28，`23baa8d15`，JVM 全绿；CI 在该提交上编译 core/comic 并产出正式签名包，以当次运行为准）：
+当前验证基线（2026-12-28，`1.1.1228` 版本号提交，JVM 全绿；CI 在该提交上编译 core/comic 并产出正式签名包，以当次运行为准）：
 - `tools/jvm-verify`：**143 用例**（元数据内核、仓库/回滚、OneDrive、WebDAV、来源管理、来源工厂、OPDS 解析与端到端；2026-12-26 新增同步内核 21 例：`SyncPlannerTest` 16 + `SqlSyncStateStoreTest` 5）
 - `:app:testAppCoreDebugUnitTest --tests "io.legado.app.data.*"`：**714 用例**（含 Calibre 相关 52）
 - `:app:compileAppCoreDebugKotlin`、`:app:assembleAppCoreDebug` 通过
@@ -145,7 +145,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 仅 `appCore` 变体与 debug 构建验证过；自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
 
 **建议下一步（按优先级）**
-0. **先执行后续优化项目书**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`，按 P0 → P1 → P2 → P3 修复 12 项已复现缺陷与高风险问题，并持续同步上游）。Phase 0/1/2/3 已完成合并（`Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`、`Phase3审查意见.md`）；剩余：版本号 bump（`app/version.properties` → `1.1.1228`）、发布说明、真机门禁（含英文 locale 与 TalkBack 走查）。
+0. **先执行后续优化项目书**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`，按 P0 → P1 → P2 → P3 修复 12 项已复现缺陷与高风险问题，并持续同步上游）。Phase 0/1/2/3 已完成合并（`Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`、`Phase3审查意见.md`）；版本号已 bump 到 `1.1.1228`（`app/version.properties`，无 LETTER）；剩余：触发 `Release APK` 发布、发布说明、真机门禁（按 `docs/dev/calibre-md3/发布与真机验收清单.md`，含英文 locale 与 TalkBack 走查）。
 1. **M2 云盘**：Google Drive、Dropbox、Box。先读 `docs/dev/calibre-md3/全来源方案.md` 第 2–5 节；三家各做一个 OAuth 授权器 + `BlobStore`（列目录、`metadata.db` 下载、`downloadUrl`/Range、限流退避），密码/token 统一进 Keystore 加密存储，`CalibreSourceManager` 加 `addGoogleDrive/addDropbox/addBox`，点亮 UI。建议先把 `OneDriveBlobStore` 中可复用的重试/限流/目录分页抽象成通用 `HttpBlobStore` 骨架再扩展。
 2. **M3 自建协议**：FTP / SFTP / SMB。注意新增依赖体积与 Android 兼容性；同样先做 `BlobStore`。
 3. **M4**：Wi-Fi 接收（桌面 Calibre 推书）、标注笔记、分面补齐。
