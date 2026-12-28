@@ -6,10 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.sql.DriverManager
 
 class CalibreMetadataReaderTest {
+
+    @get:Rule val temp = TemporaryFolder()
 
     private val sampleRoot = testResource("calibre/sample-library")
     private fun readerOf(root: File = sampleRoot) =
@@ -165,5 +170,28 @@ class CalibreMetadataReaderTest {
         assertFalse(File(sampleRoot, "metadata.db-wal").exists())
         assertFalse(File(sampleRoot, "metadata.db-shm").exists())
         assertEquals(before, db.readBytes().contentHashCode())
+    }
+
+    @Test
+    fun `invalid format token is dropped while valid underscore format is kept`() {
+        val dir = temp.newFolder()
+        val db = File(sampleRoot, "metadata.db").copyTo(File(dir, "metadata.db"))
+        DriverManager.getConnection("jdbc:sqlite:${db.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate("UPDATE data SET format = '/../../../escape' WHERE book = 1 AND format = 'MOBI'")
+                st.executeUpdate("UPDATE data SET format = 'ORIGINAL_EPUB' WHERE book = 1 AND format = 'PDF'")
+            }
+        }
+        CalibreMetadataReader(JdbcCalibreQueryRunner(db.absolutePath)).use { reader ->
+            val book = reader.findBook(1)!!
+            assertEquals(listOf("EPUB", "ORIGINAL_EPUB"), book.formats.map { it.format })
+            assertTrue(book.formats.none { it.format.contains('/') || it.format.contains("..") })
+            val original = book.formats.first { it.format == "ORIGINAL_EPUB" }
+            assertEquals("Liu Cixin/Three Body (1)/三体.original_epub", original.relativePath)
+            val facets = reader.facets()
+            assertTrue(facets.formats.contains("ORIGINAL_EPUB"))
+            assertTrue(facets.formats.none { it.contains('/') || it.contains("..") })
+            assertEquals("非法格式筛选不应命中任何书籍", 0, reader.queryBooks(LibFilter(format = "/../../../escape")).total)
+        }
     }
 }
