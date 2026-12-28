@@ -58,6 +58,7 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - M1-B 协议来源：`app/src/main/java/io/legado/app/data/source/calibre/HttpAuth.kt`、`app/src/main/java/io/legado/app/data/source/calibre/opds/{OpdsFeed,OpdsClient,OpdsLibraryGateway}.kt`
 - M1-B 测试：`app/src/test/java/io/legado/app/data/source/calibre/opds/{OpdsTestServer,OpdsFeedParserTest,OpdsLibraryGatewayTest}.kt`
 - 交接资产：`HANDOFF.md`（进度/架构/验证/下一步）、`tools/jvm-verify/`（仓库内纯 JVM 验证工程）、`docs/dev/calibre-md3/`（原始需求文档归档）
+- Phase 3 文案资源：`app/src/main/res/values{,-zh-rCN,-zh-rHK,-zh-rTW}/strings_calibre.xml`、`strings_library.xml`（4 个语言各 111 / 79 条）
 
 ## M1 变更说明（不改上游文件）
 
@@ -328,6 +329,7 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | Phase 0 | reader 租约与来源切换并发安全（BUG-04/HIGH-04）、认证异常透传（BUG-05/BUG-10）、OneDrive 401 重试单位（BUG-06）、format 校验与缓存路径安全（BUG-08）、分页复位与添加书库取消（HIGH-02/03）、全局搜索先切来源（HIGH-01） | `050bc461` | `tools/jvm-verify` 108 通过 |
 | Phase 1 | SQL 系列排序/精确筛选/多词搜索/语言大小写（BUG-01/02/03/12）、OPDS 评分尺度与格式白名单（BUG-09/HIGH-13）、缓存大小校验与 OneDrive 错误路径（BUG-11/HIGH-10）、导入唯一文件名与封面并发（HIGH-06/10.3）、初始化重试与状态恢复（BUG-07/HIGH-15/17/09）、OneDrive 令牌保留（HIGH-08） | `6abf90bf`、`0e36f55c`、`cea076ff`、`e475050c`、`65a37f8b`、`6caaa71f`、`55eb8954` | `tools/jvm-verify` 125 通过 |
 | Phase 2 | 下载严格大小校验与夹具对齐（P2-T1）、非活动 runtime 缓存与删除来源清理（HIGH-05/07/19/11 输入校验，P2-T2）、OPDS 空库与截断标记（HIGH-16，P2-T3）、WebDAV 重定向与 Digest nc/多 challenge/SHA-256（HIGH-11/12，P2-T4）、DataStore 配置损坏显式报错（HIGH-14，P2-T5）、搜索错误可见与换源排除内置书库（HIGH-18/20，P2-T6）、空状态/表单保存反馈/删除文案与失败提示（UI-02~06/10，P2-T7） | `5c5546e6`、`33f1ff49`、`2241a28c`、`b20ee8f9`、`8522c981`、`2669f8ad`、`3dbfeb92`、`020f9754` | `tools/jvm-verify` 143 通过 |
+| Phase 3 | 旧入口清理：删 `MainRouteCalibre`/`onNavigateToCalibre` 与 `CalibreScreen` 旧来源管理弹层，空状态改走 `AddLibraryScreen`/书库切换弹层（UI-09，P3-T1）；书库页国际化 `strings_calibre.xml`（4 套 ×104 条）+ 封面失败三态与详情页重试（UI-01/08，P3-T2）；添加书库/书库主页国际化 `strings_library.xml`（4 套 ×75 条）（UI-01，P3-T3）；无障碍语义/选中态/禁用原因/48dp 触控目标，追加 `*_a11y_*` 文案（UI-07，P3-T4） | `6ea7dea5`、`9fe3e5f3`、`535edca5`、`23baa8d1` | `tools/jvm-verify` 143 通过 |
 
-- 详细审查与遗留：`docs/dev/calibre-md3/Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`。
+- 详细审查与遗留：`docs/dev/calibre-md3/Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`、`Phase3审查意见.md`。
 - 当前环境缺 Android SDK 与子模块，Phase 0/1/2 的 Android 侧改动尚未编译/真机验证，需在 Android 环境补跑门禁。
