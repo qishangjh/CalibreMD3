@@ -3,6 +3,7 @@ package io.legado.app.feature.calibre
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,12 +60,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.legado.app.R
 import io.legado.app.ui.widget.components.AppScaffold
 import io.legado.app.ui.widget.components.topbar.GlassMediumFlexibleTopAppBar
 import io.legado.app.domain.model.LibSort
@@ -76,6 +80,7 @@ import io.legado.app.ui.main.LocalMainPagerTopBarHost
 import io.legado.app.ui.main.MainPagerPageChromeEffect
 import io.legado.app.ui.widget.components.topbar.TopBarActionButton
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -145,7 +150,7 @@ fun CalibreRoute(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = { viewModel.onIntent(CalibreIntent.QueryChanged(it)) },
-                placeholder = { Text("搜索书名、作者、系列、标签") },
+                placeholder = { Text(stringResource(R.string.calibre_search_placeholder)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -160,7 +165,7 @@ fun CalibreRoute(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FilterMenuChip(
-                    label = "作者",
+                    labelRes = R.string.calibre_filter_author,
                     values = state.facets.authors,
                     selected = state.selAuthor,
                     onSelect = { value ->
@@ -170,7 +175,7 @@ fun CalibreRoute(
                     },
                 )
                 FilterMenuChip(
-                    label = "系列",
+                    labelRes = R.string.calibre_filter_series,
                     values = state.facets.series,
                     selected = state.selSeries,
                     onSelect = { value ->
@@ -180,7 +185,7 @@ fun CalibreRoute(
                     },
                 )
                 FilterMenuChip(
-                    label = "标签",
+                    labelRes = R.string.calibre_filter_tag,
                     values = state.facets.tags,
                     selected = state.selTag,
                     onSelect = { value ->
@@ -190,7 +195,7 @@ fun CalibreRoute(
                     },
                 )
                 FilterMenuChip(
-                    label = "格式",
+                    labelRes = R.string.calibre_filter_format,
                     values = state.facets.formats,
                     selected = state.selFormat,
                     onSelect = { value ->
@@ -220,7 +225,7 @@ fun CalibreRoute(
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("正在读取书库…")
+                    Text(stringResource(R.string.calibre_loading_library))
                 }
             }
             val bottomOverlay = LocalBottomOverlayPadding.current
@@ -244,7 +249,11 @@ fun CalibreRoute(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text(
-                        text = if (state.listMode) "切换为网格视图" else "切换为列表视图",
+                        text = if (state.listMode) {
+                            stringResource(R.string.calibre_view_switch_to_grid)
+                        } else {
+                            stringResource(R.string.calibre_view_switch_to_list)
+                        },
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -311,7 +320,7 @@ fun CalibreRoute(
                                 TextButton(
                                     onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
                                     modifier = Modifier.fillMaxWidth(),
-                                ) { Text("加载更多（${state.books.size}/${state.total}）") }
+                                ) { Text(stringResource(R.string.calibre_load_more, state.books.size, state.total)) }
                             }
                         }
                         if (!state.loading && state.books.isEmpty()) {
@@ -355,7 +364,7 @@ fun CalibreRoute(
                                 TextButton(
                                     onClick = { viewModel.onIntent(CalibreIntent.LoadMore) },
                                     modifier = Modifier.fillMaxWidth(),
-                                ) { Text("加载更多（${state.books.size}/${state.total}）") }
+                                ) { Text(stringResource(R.string.calibre_load_more, state.books.size, state.total)) }
                             }
                         }
                         if (!state.loading && state.books.isEmpty()) {
@@ -381,13 +390,13 @@ fun CalibreRoute(
             MainPagerPageChromeEffect(
                 host = pagerTopBarHost,
                 pageIndex = mainPageIndex,
-                subtitle = "Calibre 书库",
+                subtitle = stringResource(R.string.calibre_library_subtitle),
                 title = headerTitle,
                 actions = {
                     TopBarActionButton(
                         onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "刷新书库",
+                        contentDescription = stringResource(R.string.calibre_refresh_library),
                     )
                 },
                 onTitleClick = onTitleClick,
@@ -396,15 +405,16 @@ fun CalibreRoute(
         } else {
             // 默认引擎/未开启横划顶栏时没有主壳顶栏，这里自绘一条，保持「点顶栏切换书库」可用。
             Column(modifier = Modifier.fillMaxSize()) {
+                val defaultTitle = stringResource(R.string.calibre_library_title)
                 GlassMediumFlexibleTopAppBar(
-                    title = (headerTitle?.ifBlank { null } ?: "书库") + if (onTitleClick != null) " ▾" else "",
-                    subtitle = "Calibre 书库",
+                    title = (headerTitle?.ifBlank { null } ?: defaultTitle) + if (onTitleClick != null) " ▾" else "",
+                    subtitle = stringResource(R.string.calibre_library_subtitle),
                     onTitleClick = onTitleClick,
                     actions = {
                         TopBarActionButton(
                             onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "刷新书库",
+                            contentDescription = stringResource(R.string.calibre_refresh_library),
                         )
                     },
                 )
@@ -417,12 +427,15 @@ fun CalibreRoute(
         AppScaffold(
             topBar = {
                 GlassSmallTopAppBar(
-                    title = state.activeSourceName?.let { "Calibre 书库 · $it" } ?: "Calibre 书库",
+                    title = state.activeSourceName?.let {
+                        stringResource(R.string.calibre_library_title_with_source, it)
+                    } ?: stringResource(R.string.calibre_library_title),
                     navigationIcon = { TopBarNavigationButton(onClick = onBack) },
                     actions = {
+                        val refreshDesc = stringResource(R.string.calibre_refresh_library)
                         IconButton(
                             onClick = { viewModel.onIntent(CalibreIntent.Refresh) },
-                            modifier = Modifier.semantics { contentDescription = "刷新书库" },
+                            modifier = Modifier.semantics { contentDescription = refreshDesc },
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null)
                         }
@@ -481,20 +494,20 @@ fun CalibreRoute(
     state.auth?.let { auth ->
         AlertDialog(
             onDismissRequest = { viewModel.onIntent(CalibreIntent.CancelOneDriveAuth) },
-            title = { Text("OneDrive 授权") },
+            title = { Text(stringResource(R.string.calibre_onedrive_auth_title)) },
             text = {
                 Column {
                     if (auth.requesting || auth.userCode.isNullOrBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("正在获取设备码…")
+                            Text(stringResource(R.string.calibre_onedrive_auth_requesting))
                         }
                     } else {
-                        Text("1. 在浏览器打开以下地址：")
+                        Text(stringResource(R.string.calibre_onedrive_auth_step1))
                         Text(auth.verificationUri.orEmpty(), color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(8.dp))
-                        Text("2. 输入设备码：")
+                        Text(stringResource(R.string.calibre_onedrive_auth_step2))
                         Text(
                             auth.userCode.orEmpty(),
                             style = MaterialTheme.typography.headlineMedium,
@@ -502,19 +515,19 @@ fun CalibreRoute(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "授权完成后会自动关闭并同步书库。",
+                            stringResource(R.string.calibre_onedrive_auth_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(onClick = { openVerificationPage(context, auth.verificationUri) }) {
-                            Text("打开浏览器")
+                            Text(stringResource(R.string.calibre_onedrive_open_browser))
                         }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.onIntent(CalibreIntent.CancelOneDriveAuth) }) {
-                    Text("取消")
+                    Text(stringResource(R.string.calibre_cancel))
                 }
             },
         )
@@ -528,12 +541,13 @@ private fun openVerificationPage(context: Context, url: String?) {
 
 @Composable
 private fun FilterMenuChip(
-    label: String,
+    @StringRes labelRes: Int,
     values: List<String>,
     selected: String?,
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val label = stringResource(labelRes)
     Box {
         FilterChip(
             selected = selected != null,
@@ -542,7 +556,7 @@ private fun FilterMenuChip(
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("全部$label") },
+                text = { Text(stringResource(R.string.calibre_filter_all, label)) },
                 onClick = {
                     expanded = false
                     onSelect(null)
@@ -561,6 +575,42 @@ private fun FilterMenuChip(
     }
 }
 
+/** 封面加载状态：区分加载中、无封面、加载失败与成功，供列表占位与详情页重试使用。 */
+internal sealed interface CalibreCoverUiState {
+    data object Loading : CalibreCoverUiState
+    data object Empty : CalibreCoverUiState
+    data object Error : CalibreCoverUiState
+    data class Success(val bitmap: ImageBitmap) : CalibreCoverUiState
+}
+
+@Composable
+internal fun rememberCoverState(
+    bookId: Long,
+    coverPath: String?,
+    sourceKey: String,
+    loadCover: suspend (Long, String?) -> ImageBitmap?,
+    reloadKey: Int = 0,
+): State<CalibreCoverUiState> = produceState<CalibreCoverUiState>(
+    initialValue = if (coverPath == null) CalibreCoverUiState.Empty else CalibreCoverUiState.Loading,
+    bookId,
+    coverPath,
+    sourceKey,
+    reloadKey,
+) {
+    value = if (coverPath == null) {
+        CalibreCoverUiState.Empty
+    } else {
+        try {
+            val bitmap = loadCover(bookId, coverPath)
+            if (bitmap != null) CalibreCoverUiState.Success(bitmap) else CalibreCoverUiState.Error
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CalibreCoverUiState.Error
+        }
+    }
+}
+
 @Composable
 private fun CalibreGridCard(
     book: CalibreBookUiItem,
@@ -569,13 +619,12 @@ private fun CalibreGridCard(
     loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
-        value = loadCover(book.id, book.coverPath)
-    }
+    val coverState by rememberCoverState(book.id, book.coverPath, sourceKey, loadCover)
+    val openDesc = stringResource(R.string.calibre_open_book_desc, book.title)
     Column(
         modifier = Modifier
             .clickable(onClick = onClick)
-            .semantics { contentDescription = "打开书籍 ${book.title}" },
+            .semantics { contentDescription = openDesc },
     ) {
         Box(
             modifier = Modifier
@@ -585,10 +634,10 @@ private fun CalibreGridCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            val bitmap = cover
-            if (bitmap != null) {
+            val cover = coverState
+            if (cover is CalibreCoverUiState.Success) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = cover.bitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
@@ -615,15 +664,15 @@ private fun CalibreGridCard(
     }
 }
 
-private data class CalibreSortChoice(val sort: LibSort, val descending: Boolean, val label: String)
+private data class CalibreSortChoice(val sort: LibSort, val descending: Boolean, @StringRes val labelRes: Int)
 
 private val CALIBRE_SORT_CHOICES = listOf(
-    CalibreSortChoice(LibSort.TIMESTAMP, true, "加入时间"),
-    CalibreSortChoice(LibSort.TITLE, false, "书名"),
-    CalibreSortChoice(LibSort.AUTHOR, false, "作者"),
-    CalibreSortChoice(LibSort.SERIES, false, "系列"),
-    CalibreSortChoice(LibSort.RATING, true, "评分"),
-    CalibreSortChoice(LibSort.SIZE, true, "文件大小"),
+    CalibreSortChoice(LibSort.TIMESTAMP, true, R.string.calibre_sort_added),
+    CalibreSortChoice(LibSort.TITLE, false, R.string.calibre_sort_title),
+    CalibreSortChoice(LibSort.AUTHOR, false, R.string.calibre_sort_author),
+    CalibreSortChoice(LibSort.SERIES, false, R.string.calibre_sort_series),
+    CalibreSortChoice(LibSort.RATING, true, R.string.calibre_sort_rating),
+    CalibreSortChoice(LibSort.SIZE, true, R.string.calibre_sort_size),
 )
 
 @Composable
@@ -638,16 +687,17 @@ private fun SortMenu(sort: LibSort, descending: Boolean, onSelect: (LibSort, Boo
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             Text(
-                text = "排序：${current.label}",
+                text = stringResource(R.string.calibre_sort_by, stringResource(current.labelRes)),
                 style = MaterialTheme.typography.labelMedium,
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             CALIBRE_SORT_CHOICES.forEach { choice ->
                 val active = choice.sort == current.sort && choice.descending == current.descending
+                val label = stringResource(choice.labelRes)
                 DropdownMenuItem(
                     text = {
-                        Text(if (active) "✓ ${choice.label}" else choice.label)
+                        Text(if (active) "✓ $label" else label)
                     },
                     onClick = {
                         expanded = false
@@ -677,35 +727,35 @@ private fun CalibreEmptyContent(
         when {
             // 1) 没有任何来源：引导添加书库
             !hasSources -> {
-                Text("还没有添加书库")
+                Text(stringResource(R.string.calibre_empty_no_library))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "添加 OneDrive、WebDAV、Calibre 服务器或 OPDS 书库后即可浏览",
+                    stringResource(R.string.calibre_empty_no_library_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onRequestAddSource != null) {
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onRequestAddSource) { Text("添加书库") }
+                    TextButton(onClick = onRequestAddSource) { Text(stringResource(R.string.calibre_add_library)) }
                 }
             }
             // 2) 有来源但没有活动来源/尚未加载：引导选择来源或重试
             !hasActiveSource -> {
-                Text("尚未选择书库")
+                Text(stringResource(R.string.calibre_empty_no_active))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "请选择或添加一个书库",
+                    stringResource(R.string.calibre_empty_no_active_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onRequestSwitchSource != null) {
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onRequestSwitchSource) { Text("切换或添加书库") }
+                    TextButton(onClick = onRequestSwitchSource) { Text(stringResource(R.string.calibre_switch_or_add_library)) }
                 }
             }
             // 3) 加载失败：展示错误并可重试
             !state.errorMessage.isNullOrBlank() -> {
-                Text("加载书库失败")
+                Text(stringResource(R.string.calibre_empty_load_failed))
                 Spacer(Modifier.height(8.dp))
                 Text(
                     state.errorMessage.orEmpty(),
@@ -713,35 +763,35 @@ private fun CalibreEmptyContent(
                     color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRefresh) { Text("重试") }
+                TextButton(onClick = onRefresh) { Text(stringResource(R.string.calibre_retry)) }
                 if (onRequestSwitchSource != null) {
-                    TextButton(onClick = onRequestSwitchSource) { Text("切换或添加书库") }
+                    TextButton(onClick = onRequestSwitchSource) { Text(stringResource(R.string.calibre_switch_or_add_library)) }
                 }
             }
             // 4) 加载成功但无结果：区分筛选无匹配与空书库
             hasFilter -> {
-                Text("没有符合条件的书籍")
+                Text(stringResource(R.string.calibre_empty_no_match))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "试试调整搜索关键字或筛选条件",
+                    stringResource(R.string.calibre_empty_no_match_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRefresh) { Text("刷新书库") }
+                TextButton(onClick = onRefresh) { Text(stringResource(R.string.calibre_refresh_library)) }
             }
             else -> {
-                Text("这个书库还没有书籍")
+                Text(stringResource(R.string.calibre_empty_library))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "确认书库里有 metadata.db 与书籍文件后重试",
+                    stringResource(R.string.calibre_empty_library_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onRefresh) { Text("刷新书库") }
+                TextButton(onClick = onRefresh) { Text(stringResource(R.string.calibre_refresh_library)) }
                 if (onRequestSwitchSource != null) {
-                    TextButton(onClick = onRequestSwitchSource) { Text("切换或添加书库") }
+                    TextButton(onClick = onRequestSwitchSource) { Text(stringResource(R.string.calibre_switch_or_add_library)) }
                 }
             }
         }
@@ -756,15 +806,14 @@ private fun CalibreListRow(
     loadCover: suspend (Long, String?) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val cover by produceState<ImageBitmap?>(initialValue = null, book.id, book.coverPath, sourceKey) {
-        value = loadCover(book.id, book.coverPath)
-    }
+    val coverState by rememberCoverState(book.id, book.coverPath, sourceKey, loadCover)
+    val openDesc = stringResource(R.string.calibre_open_book_desc, book.title)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp)
-            .semantics { contentDescription = "打开书籍 ${book.title}" },
+            .semantics { contentDescription = openDesc },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -775,10 +824,10 @@ private fun CalibreListRow(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            val bitmap = cover
-            if (bitmap != null) {
+            val cover = coverState
+            if (cover is CalibreCoverUiState.Success) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = cover.bitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
