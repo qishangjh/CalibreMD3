@@ -704,6 +704,10 @@ class SearchViewModel(
 
             is SearchRunEvent.Finished -> {
                 wasSearching = false
+                // 部分书库搜索失败等非阻塞提示只在结束时提示一次，避免每个进度事件重复 toast
+                event.warnings.forEach { warning ->
+                    if (warning.isNotBlank()) emitEffect(SearchEffect.ShowMessage(warning))
+                }
                 _uiState.update { state ->
                     val emptyAction = if (searchResultBooks.isEmpty() && event.isEmpty && !searchScope.isAll()) {
                         SearchEmptyScopeAction(
