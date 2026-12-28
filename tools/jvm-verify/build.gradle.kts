@@ -72,6 +72,7 @@ kotlin {
         "io/legado/app/data/source/calibre/opds/OpdsFeedParserTest.kt",
         "io/legado/app/data/source/calibre/opds/OpdsLibraryGatewayTest.kt",
         "io/legado/app/data/source/calibre/onedrive/OneDriveAuthClientTest.kt",
+        "io/legado/app/data/source/calibre/LibrarySourceStoreTest.kt",
     )
     sourceSets["test"].resources.setSrcDirs(listOf("$repo/app/src/test/resources"))
 }

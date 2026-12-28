@@ -10,27 +10,20 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.legado.app.domain.model.LibrarySourceConfig
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private val Context.calibreLibraryDataStore: DataStore<Preferences> by preferencesDataStore(name = "calibre_library_sources")
 
-/** 书库来源列表与当前选中项存 DataStore；配置损坏时退化为空列表。 */
+/** 书库来源列表与当前选中项存 DataStore；配置损坏时显式报错，不覆盖原有 JSON。 */
 class DataStoreLibrarySourceStore(context: Context) : LibrarySourceStore {
 
     private val dataStore = context.applicationContext.calibreLibraryDataStore
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    override suspend fun loadAll(): List<LibrarySourceConfig> {
-        val raw = readPrefs()[KEY_SOURCES] ?: return emptyList()
-        return runCatching {
-            json.decodeFromString(ListSerializer(LibrarySourceConfig.serializer()), raw)
-        }.getOrDefault(emptyList())
-    }
+    override suspend fun loadAll(): List<LibrarySourceConfig> =
+        LibrarySourceCodec.decode(readPrefs()[KEY_SOURCES])
 
     override suspend fun saveAll(sources: List<LibrarySourceConfig>) {
-        val raw = json.encodeToString(ListSerializer(LibrarySourceConfig.serializer()), sources)
+        val raw = LibrarySourceCodec.encode(sources)
         dataStore.edit { it[KEY_SOURCES] = raw }
     }
 
