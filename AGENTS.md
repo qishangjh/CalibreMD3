@@ -193,6 +193,18 @@ KMP 任务名在模块实际创建后才存在；不要假装运行尚未定义�
   R8 mapping 按产品分别上传。不再为减体积替换推理栈或引入扩展包路线。详见
   `docs/dev/manga-engine-extension-plan.md` §5.1。
 
+## 发布流程（硬性）
+
+正式发布（触发 `Release APK` 工作流 / 打 tag / 建 GitHub Release / 更新 `official.json`）之前，必须先向用户交付同一提交、同一签名的测试包并取得明确确认：
+
+1. 目标提交的 `Verify` + `Auto Build` 均 success 后，从该 run 的 artifacts 取 `arm64-v8a-apk-appComic-release`（默认；需要 core 时另取 `arm64-v8a-apk-appCore-release`）。
+2. 解压校验 zip 完整、签名指纹 `3fe61ddc…8d1b57` 与正式包一致；记录大小与 SHA-256。
+3. 复制到 `/workspace/legado-<version>-<flavor>-<abi>.apk`，通过 `present_files` 交付，并说明这是测试包、未发布（未打 tag、未建 Release、`official.json` 未更新）。
+4. 等用户真机验证后明确回复“可以发布”才执行发布；有问题则修复、重跑 CI、重新出包。
+5. 用户确认前不得触发 `Release APK`；测试包不作为 Release 资产、不入库；目标提交之后 `main` 有新提交时须重新出包。
+
+详细检查项见 `docs/dev/calibre-md3/发布与真机验收清单.md` 第 3 节。
+
 ## 交付说明
 
 最终说明应包含：修改的职责范围、关键设计取舍、实际运行的验证与结果、未验证风险。不要把“已生成代码”或“已移动文件”当作完成标准。
