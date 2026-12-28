@@ -19,9 +19,17 @@ class CalibreBookLauncherTest {
     @get:Rule val temp = TemporaryFolder()
     private val sampleRoot = testResource("calibre/sample-library")
 
-    private fun book(id: Long) =
-        CalibreMetadataReader(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
+    private fun book(id: Long): CalibreBook {
+        val raw = CalibreMetadataReader(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
             .use { it.findBook(id)!! }
+        // 样例库的 uncompressed_size 是示意值，测试里按真实夹具文件长度对齐，避免触发大小校验失败。
+        return raw.copy(
+            formats = raw.formats.map { format ->
+                val file = File(sampleRoot, format.relativePath)
+                if (file.isFile) format.copy(size = file.length()) else format
+            },
+        )
+    }
 
     @Test
     fun `prefers epub and reuses cached file`() = runBlocking {
@@ -185,7 +193,7 @@ class CalibreBookLauncherTest {
                 CalibreFormat(
                     format = "EPUB",
                     name = "三体",
-                    size = 12_345_678L,
+                    size = File(sampleRoot, "Liu Cixin/Three Body (1)/三体.epub").length(),
                     relativePath = "Liu Cixin/Three Body (1)/三体.epub",
                 ),
             ),
@@ -194,5 +202,62 @@ class CalibreBookLauncherTest {
         assertEquals(imported, result)
         assertTrue(File(result).isFile)
         assertTrue(result.endsWith("calibre/books/1/三体.epub"))
+    }
+
+    @Test
+    fun `redownloads when cached file size differs from remote format size`() = runBlocking {
+        val remoteRoot = temp.newFolder()
+        val remoteFile = File(remoteRoot, "book.epub").apply { writeBytes("abcd".toByteArray()) }
+        var openCount = 0
+        val base = FixtureBlobStore(remoteRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                openCount++
+                return base.open(path, range)
+            }
+        }
+        val cacheDir = temp.newFolder()
+        val launcher = CalibreBookLauncher(blobs, cacheDir.absolutePath, CalibreBookImporter { it })
+        fun bookWithSize(size: Long) = customBook(
+            1,
+            listOf(CalibreFormat(format = "EPUB", name = "book", size = size, relativePath = "book.epub")),
+        )
+
+        val first = File(launcher.prepare(bookWithSize(4L)))
+        assertEquals(4L, first.length())
+        assertEquals(1, openCount)
+
+        // 远端内容变化：大小与缓存不一致应重新下载
+        remoteFile.writeBytes("abcdefgh".toByteArray())
+        val second = File(launcher.prepare(bookWithSize(8L)))
+        assertEquals("大小不一致应重新下载", 2, openCount)
+        assertEquals(8L, second.length())
+        assertEquals("abcdefgh", second.readText())
+
+        // 大小一致时命中缓存，不再下载
+        launcher.prepare(bookWithSize(8L))
+        assertEquals("大小一致应命中缓存", 2, openCount)
+        assertEquals("不应残留临时文件", emptyList<String>(), File(cacheDir, "calibre/books/1").list()!!.filter { it.endsWith(".part") })
+    }
+
+    @Test
+    fun `tolerates stale metadata size and leaves no part files`() = runBlocking {
+        val remoteRoot = temp.newFolder()
+        File(remoteRoot, "book.epub").writeBytes("abcd".toByteArray())
+        val cacheDir = temp.newFolder()
+        val launcher = CalibreBookLauncher(
+            FixtureBlobStore(remoteRoot),
+            cacheDir.absolutePath,
+            CalibreBookImporter { it },
+        )
+        val staleSize = customBook(
+            1,
+            listOf(CalibreFormat(format = "EPUB", name = "book", size = 99L, relativePath = "book.epub")),
+        )
+        val result = File(launcher.prepare(staleSize))
+        assertEquals(4L, result.length())
+        assertEquals("abcd", result.readText())
+        val files = File(cacheDir, "calibre/books/1").list().orEmpty()
+        assertTrue("不应留下半成品或 .part", files.none { it.endsWith(".part") })
     }
 }

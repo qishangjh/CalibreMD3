@@ -47,11 +47,13 @@ class OneDriveBlobStore(
         while (nextUrl != null) {
             require(++guard <= 500) { "列目录分页超过上限，疑似 nextLink 循环" }
             val response = authorizedRequest("GET", nextUrl, token.accessToken)
-            val page = runCatching { oneDriveJson.decodeFromString<OneDriveChildrenDto>(response.readText()) }
-                .getOrElse { throw OneDriveRemoteException(response.status, "列目录响应解析失败") }
             if (response.status != 200) {
+                // 先按状态码报错并消费/关闭 body，避免 HTML 错误页被当成 JSON 解析失败。
+                runCatching { response.readText() }
                 throw OneDriveRemoteException(response.status, "列目录失败: HTTP ${response.status}")
             }
+            val page = runCatching { oneDriveJson.decodeFromString<OneDriveChildrenDto>(response.readText()) }
+                .getOrElse { throw OneDriveRemoteException(response.status, "列目录响应解析失败: HTTP ${response.status}") }
             result += page.value.map {
                 BlobEntry(
                     name = it.name,
@@ -74,11 +76,15 @@ class OneDriveBlobStore(
             val token = auth.currentToken(tokenStore, clientId)
             val contentResponse = authorizedRequest("GET", graphUrl(itemPath(path, "content")), token.accessToken)
             val location = contentResponse.header("Location")
-                ?: throw when (contentResponse.status) {
+            if (location.isNullOrBlank()) {
+                val status = contentResponse.status
+                runCatching { contentResponse.readText() }
+                throw when (status) {
                     401, 403 -> OneDriveAuthRequiredException("OneDrive 授权失效或无权访问该文件")
                     404 -> OneDriveRemoteException(404, "远端文件不存在: $path")
-                    else -> OneDriveRemoteException(contentResponse.status, "获取 downloadUrl 失败: HTTP ${contentResponse.status}")
+                    else -> OneDriveRemoteException(status, "获取 downloadUrl 失败: HTTP $status")
                 }
+            }
             contentResponse.body.close()
 
             val downloadHeaders = if (range != null) mapOf("Range" to "bytes=${range.first}-${range.last}") else emptyMap()

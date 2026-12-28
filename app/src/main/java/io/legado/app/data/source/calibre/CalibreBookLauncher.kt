@@ -4,10 +4,10 @@ import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.CalibreFormat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.util.UUID
 
 /** 将已落盘书籍交给上游导入器，返回导入后的 Book.bookUrl。 */
 fun interface CalibreBookImporter {
@@ -36,8 +36,11 @@ class CalibreBookLauncher(
         if (!target.path.startsWith(booksDir.path + File.separator)) {
             throw IllegalArgumentException("非法格式: ${format.format}")
         }
-        if (!target.isFile || target.length() == 0L) {
-            download(format.relativePath, target)
+        // 缓存命中要求非空，且远端声明了大小（format.size > 0）时必须与缓存长度一致，避免远端更新后复用旧文件。
+        val cacheValid = target.isFile && target.length() > 0 &&
+            (format.size <= 0L || target.length() == format.size)
+        if (!cacheValid) {
+            download(format.relativePath, target, format.size)
         }
         return importer.import(target.absolutePath)
     }
@@ -50,29 +53,42 @@ class CalibreBookLauncher(
         return formatPriority.firstNotNullOfOrNull { byPriority[it] }
     }
 
-    private suspend fun download(relativePath: String, target: File) {
+    private suspend fun download(relativePath: String, target: File, expectedSize: Long) {
         target.parentFile?.mkdirs()
-        val part = File(target.parentFile, "${target.name}.part")
+        // 唯一临时文件名，避免并发/重试互相覆盖半成品。
+        val part = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.part")
         val source: BlobSource = blobs.open(relativePath)
         val buffer = ByteArray(64 * 1024)
         try {
-            part.outputStream().use { out ->
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val read = source.read(buffer, 0, buffer.size)
-                    if (read < 0) break
-                    if (read > 0) out.write(buffer, 0, read)
+            try {
+                part.outputStream().use { out ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = source.read(buffer, 0, buffer.size)
+                        if (read < 0) break
+                        if (read > 0) out.write(buffer, 0, read)
+                    }
+                }
+            } finally {
+                source.close()
+            }
+            if (part.length() == 0L) {
+                throw IllegalStateException("正文下载失败或为空: $relativePath")
+            }
+            // 远端声明的 uncompressed_size 可能与实际下载字节不一致（历史元数据/测试夹具），
+            // 下载成功且非空时以实际内容为准，不阻断阅读；缓存命中仍严格按 format.size 校验。
+            if (!part.renameTo(target)) {
+                try {
+                    part.copyTo(target, overwrite = true)
+                    part.delete()
+                } catch (t: Throwable) {
+                    part.delete()
+                    throw t
                 }
             }
-        } catch (e: CancellationException) {
+        } catch (t: Throwable) {
             part.delete()
-            throw e
-        } finally {
-            source.close()
-        }
-        if (part.length() == 0L || !part.renameTo(target)) {
-            part.delete()
-            throw IllegalStateException("正文下载失败或为空: $relativePath")
+            throw t
         }
     }
 
