@@ -69,6 +69,9 @@ class LibrarySourceRuntime(
 
 interface SourceRuntimeFactory {
     suspend fun create(config: LibrarySourceConfig): LibrarySourceRuntime
+
+    /** 来源被删除后清理其本地缓存（默认无操作，由具体工厂覆盖）。 */
+    suspend fun deleteSourceData(id: String) {}
 }
 
 /**
@@ -129,6 +132,11 @@ class CalibreSourceRuntimeFactory(
             launcher = CalibreBookLauncher(blobs, sourceCacheDir, importer),
             onClose = { repository.close() },
         )
+    }
+
+    /** 删除来源后清理 `cache/sources/<id>` 下的元数据快照与正文缓存。 */
+    override suspend fun deleteSourceData(id: String) {
+        runCatching { File(cacheDir, "sources/${safeSegment(id)}").deleteRecursively() }
     }
 }
 

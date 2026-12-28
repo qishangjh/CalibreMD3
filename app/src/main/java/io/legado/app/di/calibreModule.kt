@@ -90,7 +90,17 @@ val calibreModule = module {
             webDavTransport = get(),
         )
     }
-    single { CalibreSourceManager(store = get(), secrets = get(), factory = get()) }
+    single {
+        CalibreSourceManager(
+            store = get(),
+            secrets = get(),
+            factory = get(),
+            onSourceRemoved = { id ->
+                get<CalibreCoverLoader>().clearSource(id)
+                get<CalibreShelfRepository>().clearSource(id)
+            },
+        )
+    }
     viewModelOf(::CalibreViewModel)
     viewModelOf(::LibraryHomeViewModel)
     viewModelOf(::LibraryAddViewModel)

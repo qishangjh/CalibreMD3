@@ -46,6 +46,7 @@ class CalibreSourceManagerTest {
     private class FakeFactory(private val tempDir: File) : SourceRuntimeFactory {
         val created = Collections.synchronizedList(mutableListOf<String>())
         val closed = Collections.synchronizedList(mutableListOf<String>())
+        val deleted = Collections.synchronizedList(mutableListOf<String>())
 
         override suspend fun create(config: LibrarySourceConfig): LibrarySourceRuntime {
             created += config.id
@@ -59,6 +60,10 @@ class CalibreSourceManagerTest {
                 ),
                 onClose = { closed += config.id },
             )
+        }
+
+        override suspend fun deleteSourceData(id: String) {
+            deleted += id
         }
     }
 
@@ -272,7 +277,7 @@ class CalibreSourceManagerTest {
     }
 
     @Test
-    fun `withRuntime on non-active source creates temporary runtime and closes it`() = runBlocking {
+    fun `withRuntime on non-active source caches runtime until removed`() = runBlocking {
         val store = InMemoryLibrarySourceStore()
         val secrets = InMemoryLibrarySecretStore()
         val factory = FakeFactory(temp.newFolder())
@@ -282,12 +287,101 @@ class CalibreSourceManagerTest {
         val b = manager.addWebDav("B", "https://b.example.com", "", "", "")
         assertTrue(manager.select(a.id))
 
-        val seen = manager.withRuntime(b.id) { it.config.id }
-        assertEquals(b.id, seen)
-        assertTrue(factory.created.contains(b.id))
-        assertTrue("非活动来源的临时运行时应在 finally 关闭", factory.closed.contains(b.id))
+        assertEquals(b.id, manager.withRuntime(b.id) { it.config.id })
+        assertEquals(b.id, manager.withRuntime(b.id) { it.config.id })
+        assertEquals("连续访问同一非活动来源只应创建一次运行时", 1, factory.created.count { it == b.id })
+        assertFalse("block 结束后不应立即关闭缓存运行时", factory.closed.contains(b.id))
         assertEquals(a.id, manager.activeRuntime()?.config?.id)
         manager.close()
+        assertTrue("close() 应关闭缓存运行时", factory.closed.contains(b.id))
+    }
+
+    @Test
+    fun `inactive runtime cache survives select and is cleaned up on remove`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        var seq = 0
+        val removed = mutableListOf<String>()
+        val manager = CalibreSourceManager(
+            store = store,
+            secrets = secrets,
+            factory = factory,
+            newId = { "s${++seq}" },
+            onSourceRemoved = { removed += it },
+        )
+        val a = manager.addWebDav("A", "https://a.example.com", "", "", "")
+        val b = manager.addWebDav("B", "https://b.example.com", "", "", "")
+        val c = manager.addWebDav("C", "https://c.example.com", "", "", "")
+        assertTrue(manager.select(a.id))
+
+        manager.withRuntime(b.id) { it.config.id }
+        assertEquals(1, factory.created.count { it == b.id })
+        // 切到第三个来源不应清掉 B 的缓存运行时
+        assertTrue(manager.select(c.id))
+        assertEquals(b.id, manager.withRuntime(b.id) { it.config.id })
+        assertEquals("切换活动来源后仍应复用 B 的缓存运行时", 1, factory.created.count { it == b.id })
+        assertFalse(factory.closed.contains(b.id))
+
+        assertTrue(manager.remove(b.id))
+        assertTrue("删除来源应关闭其缓存运行时", factory.closed.contains(b.id))
+        assertEquals(listOf(b.id), factory.deleted)
+        assertEquals(listOf(b.id), removed)
+        assertNull(manager.withRuntime(b.id) { it.config.id })
+        manager.close()
+    }
+
+    @Test
+    fun `inactive runtime cache evicts least recently used beyond capacity`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val secrets = InMemoryLibrarySecretStore()
+        val factory = FakeFactory(temp.newFolder())
+        var seq = 0
+        val manager = CalibreSourceManager(store, secrets, factory, newId = { "s${++seq}" })
+        val a = manager.addWebDav("A", "https://a.example.com", "", "", "")
+        val b = manager.addWebDav("B", "https://b.example.com", "", "", "")
+        val c = manager.addWebDav("C", "https://c.example.com", "", "", "")
+        val d = manager.addWebDav("D", "https://d.example.com", "", "", "")
+        assertTrue(manager.select(a.id))
+
+        manager.withRuntime(b.id) { it.config.id }
+        manager.withRuntime(c.id) { it.config.id }
+        // 再次访问 B 使其变为最近使用，之后访问 D 应淘汰 C
+        manager.withRuntime(b.id) { it.config.id }
+        manager.withRuntime(d.id) { it.config.id }
+        assertTrue("最久未使用的 C 应被淘汰并关闭", factory.closed.contains(c.id))
+        assertFalse("B 仍应在缓存中", factory.closed.contains(b.id))
+        manager.withRuntime(b.id) { it.config.id }
+        assertEquals(1, factory.created.count { it == b.id })
+        manager.close()
+    }
+
+    @Test
+    fun `root paths containing dot segments or backslash are rejected`() = runBlocking {
+        val store = InMemoryLibrarySourceStore()
+        val manager = CalibreSourceManager(
+            store,
+            InMemoryLibrarySecretStore(),
+            FakeFactory(temp.newFolder()),
+            newId = { "fixed" },
+        )
+        manager.init()
+        for (bad in listOf("../secret", "a/./b", "a/../b", "books\\secret")) {
+            try {
+                manager.addWebDav("lib", "https://dav.example.com", bad, "", "")
+                fail("WebDAV 根目录应拒绝 $bad")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("根目录"))
+            }
+            try {
+                manager.addOneDrive("lib", bad, null)
+                fail("OneDrive 根目录应拒绝 $bad")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("根目录"))
+            }
+        }
+        assertTrue("非法根目录不应写入来源列表", manager.sources.value.isEmpty())
+        assertTrue(store.loadAll().isEmpty())
     }
 
     @Test
