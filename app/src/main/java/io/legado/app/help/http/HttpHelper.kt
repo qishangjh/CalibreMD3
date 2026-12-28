@@ -59,9 +59,9 @@ val cookieJar by lazy {
  * 强制缓存拦截器，对于封面请求（由CoverFetcher标记），只给图片响应强制缓存30天。
  *
  * 防盗链/鉴权失败常以 200 返回 HTML/JSON，且 Content-Type 可能是
- * application/octet-stream 或干脆缺失；若这类响应也被强制缓存，之后 30 天内
- * CoverFetcher 的 FORCE_CACHE 会一直读到错误页，封面持续不显示。
- * 因此除显式声明 image/ 前缀的响应外，一律用 peekBody 做魔数嗅探（不消耗原 body），
+ * application/octet-stream、image/jpeg（错标）或干脆缺失；若这类响应也被强制缓存，
+ * 之后 30 天内 CoverFetcher 的 FORCE_CACHE 会一直读到错误页，封面持续不显示。
+ * 因此不信任 Content-Type，一律用 peekBody 做魔数嗅探（不消耗原 body），
  * 仅确认为项目支持的图片格式才注入 30 天缓存，否则改为 no-store。
  */
 private val cacheControlInterceptor = Interceptor { chain ->
@@ -72,13 +72,7 @@ private val cacheControlInterceptor = Interceptor { chain ->
     ) {
         return@Interceptor response
     }
-    // image/svg+xml 是合法图片类型，不能用 contains("xml") 误判为 XML 错误页
-    val declaredImage = response.header("Content-Type")
-        ?.substringBefore(';')
-        ?.trim()
-        .orEmpty()
-        .startsWith("image/", true)
-    val isImage = declaredImage || try {
+    val isImage = try {
         // peekBody 从原 body 复制前缀缓冲区，不会消耗后续解码要读的流；
         // 1024 字节窗口与 CoverFileCache 文件版探测一致，兼容长 prolog 的 SVG。
         response.peekBody(1024L).use { it.bytes() }.let { isLikelyCoverImage(it) }
