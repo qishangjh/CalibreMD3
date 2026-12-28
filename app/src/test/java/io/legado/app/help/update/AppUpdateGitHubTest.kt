@@ -2,6 +2,8 @@ package io.legado.app.help.update
 
 import okhttp3.Headers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
@@ -45,6 +47,37 @@ class AppUpdateGitHubTest {
         )
 
         assertEquals("获取新版本出错(500): Internal Server Error", error.message)
+    }
+
+    @Test
+    fun `version compare handles revision letters`() {
+        with(AppUpdateGitHub) {
+            assertTrue("1.1.1227a".versionCompare("1.1.1227") > 0)
+            assertEquals(0, "1.1.1227a".versionCompare("1.1.1227a"))
+            assertTrue("1.1.1228".versionCompare("1.1.1227a") > 0)
+            assertTrue("1.1.1227a".versionCompare("1.1.1227b") < 0)
+        }
+    }
+
+    @Test
+    fun `version compare handles beta prereleases`() {
+        with(AppUpdateGitHub) {
+            assertTrue("1.1.1228".versionCompare("1.1.1228-beta.1") > 0)
+            assertTrue("1.1.1228-beta.2".versionCompare("1.1.1228-beta.1") > 0)
+            assertTrue("1.1.1228-beta.10".versionCompare("1.1.1228-beta.2") > 0)
+        }
+    }
+
+    @Test
+    fun `non version tags are rejected instead of matching a substring`() {
+        with(AppUpdateGitHub) {
+            assertThrows(IllegalArgumentException::class.java) {
+                "upstream-3.26.34".versionCompare("1.1.1228")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                "kureader-beta-20261229".versionCompare("1.1.1228")
+            }
+        }
     }
 
     private fun headers(vararg namesAndValues: String): Headers {

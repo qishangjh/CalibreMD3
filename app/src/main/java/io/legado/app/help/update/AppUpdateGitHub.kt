@@ -281,12 +281,20 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
         val major: Int,
         val minor: Int,
         val patch: Int,
+        val revision: String = "",
         val preRelease: String? = null
     ) : Comparable<SemVer> {
         override fun compareTo(other: SemVer): Int {
             if (major != other.major) return major - other.major
             if (minor != other.minor) return minor - other.minor
             if (patch != other.patch) return patch - other.patch
+
+            // 正式版的字母修订号：1.1.1227 < 1.1.1227a < 1.1.1227b
+            if (revision != other.revision) {
+                if (revision.isEmpty()) return -1
+                if (other.revision.isEmpty()) return 1
+                return revision.compareTo(other.revision)
+            }
 
             if (preRelease == null && other.preRelease != null) return 1
             if (preRelease != null && other.preRelease == null) return -1
@@ -316,12 +324,20 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
         }
 
         companion object {
+            // 只接受以版本号开头的 tag，避免把 upstream-3.26.34 之类的标签当成新版本。
+            private val regex = Regex("""v?(\d+)\.(\d+)\.(\d+)([a-zA-Z]?)(?:[-_]([\w.]+))?""")
+
             fun parse(version: String): SemVer {
-                val regex = Regex("""(\d+)\.(\d+)\.(\d+)(?:[-_]([\w.]+))?""")
-                val match = regex.find(version)
+                val match = regex.matchEntire(version.trim())
                     ?: throw IllegalArgumentException("Invalid version: $version")
-                val (maj, min, pat, pre) = match.destructured
-                return SemVer(maj.toInt(), min.toInt(), pat.toInt(), pre.ifBlank { null })
+                val (maj, min, pat, revision, pre) = match.destructured
+                return SemVer(
+                    major = maj.toInt(),
+                    minor = min.toInt(),
+                    patch = pat.toInt(),
+                    revision = revision.lowercase(),
+                    preRelease = pre.ifBlank { null }
+                )
             }
         }
     }
