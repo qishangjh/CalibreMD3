@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -179,16 +184,19 @@ private fun LibrarySwitcherSheet(
                 } else {
                     stringResource(R.string.library_builtin_explore_sub)
                 }
+                val isSelected = state.selectedId == item.id
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelect(item.id) }
+                        .minimumInteractiveComponentSize()
+                        .clickable(role = Role.RadioButton) { onSelect(item.id) }
+                        .semantics { this.selected = isSelected }
                         .padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(
-                        selected = state.selectedId == item.id,
-                        onClick = { onSelect(item.id) },
+                        selected = isSelected,
+                        onClick = null,
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -202,7 +210,11 @@ private fun LibrarySwitcherSheet(
                         }
                     }
                     if (item.isCalibre) {
-                        TextButton(onClick = { onRemoveRequest(item) }) { Text(stringResource(R.string.library_delete_confirm)) }
+                        val deleteDesc = stringResource(R.string.library_a11y_delete_source, item.title)
+                        TextButton(
+                            onClick = { onRemoveRequest(item) },
+                            modifier = Modifier.semantics { contentDescription = deleteDesc },
+                        ) { Text(stringResource(R.string.library_delete_confirm)) }
                     }
                 }
             }

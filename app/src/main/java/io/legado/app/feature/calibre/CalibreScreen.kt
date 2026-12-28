@@ -61,8 +61,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -244,8 +248,16 @@ fun CalibreRoute(
                     },
                 )
                 Spacer(Modifier.weight(1f))
+                val viewModeState = stringResource(
+                    if (state.listMode) {
+                        R.string.calibre_a11y_view_mode_state_list
+                    } else {
+                        R.string.calibre_a11y_view_mode_state_grid
+                    },
+                )
                 TextButton(
                     onClick = { viewModel.onIntent(CalibreIntent.ToggleViewMode) },
+                    modifier = Modifier.semantics { stateDescription = viewModeState },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text(
@@ -548,15 +560,23 @@ private fun FilterMenuChip(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(labelRes)
+    val currentSelected = selected
+    val stateText = if (currentSelected != null) {
+        stringResource(R.string.calibre_a11y_filter_selected, currentSelected)
+    } else {
+        stringResource(R.string.calibre_a11y_filter_none)
+    }
     Box {
         FilterChip(
-            selected = selected != null,
+            selected = currentSelected != null,
             onClick = { expanded = true },
-            label = { Text(selected ?: label) },
+            label = { Text(currentSelected ?: label) },
+            modifier = Modifier.semantics { stateDescription = stateText },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.calibre_filter_all, label)) },
+                modifier = Modifier.semantics { this.selected = currentSelected == null },
                 onClick = {
                     expanded = false
                     onSelect(null)
@@ -565,6 +585,7 @@ private fun FilterMenuChip(
             values.forEach { value ->
                 DropdownMenuItem(
                     text = { Text(value) },
+                    modifier = Modifier.semantics { this.selected = value == currentSelected },
                     onClick = {
                         expanded = false
                         onSelect(value)
@@ -623,7 +644,7 @@ private fun CalibreGridCard(
     val openDesc = stringResource(R.string.calibre_open_book_desc, book.title)
     Column(
         modifier = Modifier
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = openDesc },
     ) {
         Box(
@@ -647,6 +668,7 @@ private fun CalibreGridCard(
                     text = book.title.take(1),
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
             if (loading) {
@@ -681,13 +703,16 @@ private fun SortMenu(sort: LibSort, descending: Boolean, onSelect: (LibSort, Boo
     val current = CALIBRE_SORT_CHOICES.firstOrNull { it.sort == sort && it.descending == descending }
         ?: CALIBRE_SORT_CHOICES.firstOrNull { it.sort == sort }
         ?: CALIBRE_SORT_CHOICES.first()
+    val currentLabel = stringResource(current.labelRes)
+    val sortState = stringResource(R.string.calibre_a11y_sort_current, currentLabel)
     Box {
         TextButton(
             onClick = { expanded = true },
+            modifier = Modifier.semantics { stateDescription = sortState },
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
             Text(
-                text = stringResource(R.string.calibre_sort_by, stringResource(current.labelRes)),
+                text = stringResource(R.string.calibre_sort_by, currentLabel),
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -699,6 +724,7 @@ private fun SortMenu(sort: LibSort, descending: Boolean, onSelect: (LibSort, Boo
                     text = {
                         Text(if (active) "✓ $label" else label)
                     },
+                    modifier = Modifier.semantics { selected = active },
                     onClick = {
                         expanded = false
                         onSelect(choice.sort, choice.descending)
@@ -811,7 +837,7 @@ private fun CalibreListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp)
             .semantics { contentDescription = openDesc },
         verticalAlignment = Alignment.CenterVertically,
@@ -837,6 +863,7 @@ private fun CalibreListRow(
                     text = book.title.take(1),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
             if (loading) {
