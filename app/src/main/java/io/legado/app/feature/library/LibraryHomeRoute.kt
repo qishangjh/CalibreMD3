@@ -91,6 +91,8 @@ fun LibraryHomeRoute(
             requestedSourceId = selectedCalibreId,
             headerTitle = currentTitle,
             onOpenLegadoBook = onOpenLegadoBook,
+            onRequestAddSource = { showAddSheet = true },
+            onRequestSwitchSource = { showSwitcher = true },
         )
     } else {
         ExploreMainRoute(

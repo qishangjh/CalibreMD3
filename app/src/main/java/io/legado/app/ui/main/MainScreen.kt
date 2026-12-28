@@ -189,7 +189,6 @@ fun MainScreen(
     homePlaybackCapsuleEnabled: Boolean,
     capsuleAnchorPreview: io.legado.app.domain.model.PlaybackCapsuleState?,
     onOpenSettings: () -> Unit,
-    onNavigateToCalibre: () -> Unit,
     onOpenCalibreBook: (String) -> Unit,
     onNavigateToChat: () -> Unit,
     onNavigateToSearch: (String?) -> Unit,
@@ -946,7 +945,6 @@ fun MainScreen(
                             )
                             MainDestination.My -> MyRouteScreen(
                                 onOpenSettings = onOpenSettings,
-                                onNavigateToCalibre = onNavigateToCalibre,
                                 onNavigateToChat = onNavigateToChat,
                                 onNavigate = { event ->
                                     when (event) {

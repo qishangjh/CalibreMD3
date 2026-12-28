@@ -68,7 +68,6 @@ class CalibreViewModel(
     /** loadMore 的原子抢占标记，避免重复 append 同一 offset。 */
     private val loadingMoreClaim = AtomicBoolean(false)
     private var loadMoreJob: Job? = null
-    private var sourceMutationJob: Job? = null
     private var authJob: Job? = null
     private var sourceSearchJob: Job? = null
     /** 仅本地记住的默认格式（bookId → FORMAT），不回写云端元数据。 */
@@ -156,24 +155,6 @@ class CalibreViewModel(
             }
             is CalibreIntent.SelectSource -> selectSource(intent.id)
             CalibreIntent.ToggleViewMode -> _uiState.update { it.copy(listMode = !it.listMode) }
-            is CalibreIntent.AddWebDavSource -> addWebDav(intent)
-            is CalibreIntent.AddOneDriveSource -> addOneDrive(intent)
-            is CalibreIntent.AddContentServerSource -> addCatalog(
-                name = intent.name,
-                baseUrl = intent.baseUrl,
-                username = intent.username,
-                password = intent.password,
-                add = { n, u, user, pass -> sources.addContentServer(n, u, user, pass) },
-            )
-            is CalibreIntent.AddOpdsSource -> addCatalog(
-                name = intent.name,
-                baseUrl = intent.baseUrl,
-                username = intent.username,
-                password = intent.password,
-                add = { n, u, user, pass -> sources.addOpds(n, u, user, pass) },
-            )
-            is CalibreIntent.RemoveSource -> removeSource(intent.id)
-            CalibreIntent.StartOneDriveAuth -> beginOneDriveAuth()
             CalibreIntent.CancelOneDriveAuth -> cancelOneDriveAuth()
         }
     }
@@ -217,119 +198,6 @@ class CalibreViewModel(
             }
             syncSourceState()
             doRefresh(gen)
-        }
-    }
-
-    private fun addWebDav(intent: CalibreIntent.AddWebDavSource) {
-        if (sourceMutationJob?.isActive == true) return
-        sourceMutationJob = viewModelScope.launch {
-            try {
-                val config = withContext(Dispatchers.IO) {
-                    sources.addWebDav(
-                        name = intent.name,
-                        baseUrl = intent.baseUrl,
-                        rootPath = intent.rootPath,
-                        username = intent.username,
-                        password = intent.password,
-                    )
-                }
-                _effects.tryEmit(CalibreEffect.SourceAdded(config.displayName))
-                selectSource(config.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "请检查填写内容") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = "保存书库失败：${e.localizedMessage ?: "未知错误"}") }
-            }
-        }
-    }
-
-    private fun addCatalog(
-        name: String,
-        baseUrl: String,
-        username: String,
-        password: String,
-        add: suspend (String, String, String, String) -> LibrarySourceConfig,
-    ) {
-        if (sourceMutationJob?.isActive == true) return
-        sourceMutationJob = viewModelScope.launch {
-            try {
-                val config = withContext(Dispatchers.IO) { add(name, baseUrl, username, password) }
-                _effects.tryEmit(CalibreEffect.SourceAdded(config.displayName))
-                selectSource(config.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "请检查填写内容") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = "保存书库失败：${e.localizedMessage ?: "未知错误"}") }
-            }
-        }
-    }
-
-    private fun addOneDrive(intent: CalibreIntent.AddOneDriveSource) {
-        if (sourceMutationJob?.isActive == true) return
-        sourceMutationJob = viewModelScope.launch {
-            try {
-                val config = withContext(Dispatchers.IO) {
-                    sources.addOneDrive(
-                        name = intent.name,
-                        rootPath = intent.rootPath,
-                        sharedFolderId = intent.sharedFolderId,
-                    )
-                }
-                _effects.tryEmit(CalibreEffect.SourceAdded(config.displayName))
-                selectSource(config.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "请检查填写内容") }
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = "保存书库失败：${e.localizedMessage ?: "未知错误"}") }
-            }
-        }
-    }
-
-    private fun removeSource(id: String) {
-        viewModelScope.launch {
-            val wasActive = sources.activeId.value == id
-            val removed = try {
-                withContext(Dispatchers.IO) { sources.remove(id) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(errorMessage = "删除书库失败：${e.localizedMessage ?: "未知错误"}")
-                }
-                return@launch
-            }
-            if (!removed) return@launch
-            syncSourceState()
-            if (wasActive) {
-                val gen = ++loadGeneration
-                loadJob?.cancel()
-                cancelLoadMore()
-                filter = defaultFilter()
-                updateIfCurrent(gen) {
-                    it.copy(
-                        books = persistentListOf(),
-                        total = 0,
-                        facets = CalibreFacetsUi(),
-                        query = "",
-                        selAuthor = null,
-                        selSeries = null,
-                        selTag = null,
-                        selFormat = null,
-                        sort = LibSort.TIMESTAMP,
-                        descending = true,
-                        loadingMore = false,
-                        syncMessage = null,
-                        errorMessage = null,
-                    )
-                }
-                doRefresh(gen)
-            }
         }
     }
 
@@ -875,18 +743,14 @@ class CalibreViewModel(
         _uiState.update { it.copy(loadingMore = false) }
     }
 
-    private suspend fun syncSourceState() {
+    private fun syncSourceState() {
         val list = sources.sources.value
         val activeId = sources.activeId.value
-        val authorized = runCatching {
-            withContext(Dispatchers.IO) { authorizer.isAuthorized() }
-        }.getOrDefault(false)
         _uiState.update { state ->
             state.copy(
                 sources = list.toSourceUi(activeId),
                 activeSourceName = list.firstOrNull { it.id == activeId }?.displayName,
                 activeSourceId = activeId,
-                oneDriveAuthorized = authorized,
             )
         }
     }

@@ -77,7 +77,6 @@ import org.koin.androidx.compose.koinViewModel
 fun MyRouteScreen(
     viewModel: MyViewModel = koinViewModel(),
     onOpenSettings: () -> Unit,
-    onNavigateToCalibre: () -> Unit,
     onNavigateToChat: () -> Unit,
     onNavigate: (PrefClickEvent) -> Unit,
     onBackClick: (() -> Unit)? = null,
@@ -110,7 +109,6 @@ fun MyRouteScreen(
         state = uiState,
         onIntent = viewModel::onIntent,
         onOpenSettings = onOpenSettings,
-        onNavigateToCalibre = onNavigateToCalibre,
         onNavigateToChat = onNavigateToChat,
         onNavigate = onNavigate,
         onBackClick = onBackClick,
@@ -123,7 +121,6 @@ fun MyScreen(
     state: MyUiState,
     onIntent: (MyIntent) -> Unit,
     onOpenSettings: () -> Unit,
-    onNavigateToCalibre: () -> Unit,
     onNavigateToChat: () -> Unit,
     onNavigate: (PrefClickEvent) -> Unit,
     onBackClick: (() -> Unit)? = null,

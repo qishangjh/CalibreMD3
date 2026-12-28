@@ -109,7 +109,7 @@ data class CalibreUiState(
     val activeSourceName: String? = null,
     /** 当前活动来源 id，用于封面缓存键与刷新。 */
     val activeSourceId: String? = null,
-    val oneDriveAuthorized: Boolean = false,
+    /** OneDrive 401 时自动设备码授权的进度；仅在 Calibre 页面内展示授权弹窗。 */
     val auth: OneDriveAuthUi? = null,
     /** 打开格式弹层的书籍 id；null 表示弹层关闭。 */
     val sheetBookId: Long? = null,
@@ -163,41 +163,10 @@ sealed interface CalibreIntent {
     data class SelectSource(val id: String) : CalibreIntent
     data object ToggleViewMode : CalibreIntent
     data class SortChanged(val sort: LibSort, val descending: Boolean) : CalibreIntent
-    data class AddWebDavSource(
-        val name: String,
-        val baseUrl: String,
-        val rootPath: String,
-        val username: String,
-        val password: String,
-    ) : CalibreIntent
-
-    data class AddOneDriveSource(
-        val name: String,
-        val rootPath: String,
-        val sharedFolderId: String?,
-    ) : CalibreIntent
-
-    data class AddContentServerSource(
-        val name: String,
-        val baseUrl: String,
-        val username: String,
-        val password: String,
-    ) : CalibreIntent
-
-    data class AddOpdsSource(
-        val name: String,
-        val baseUrl: String,
-        val username: String,
-        val password: String,
-    ) : CalibreIntent
-
-    data class RemoveSource(val id: String) : CalibreIntent
-    data object StartOneDriveAuth : CalibreIntent
     data object CancelOneDriveAuth : CalibreIntent
 }
 
 sealed interface CalibreEffect {
     data class OpenReader(val bookUrl: String) : CalibreEffect
     data class Message(val text: String) : CalibreEffect
-    data class SourceAdded(val displayName: String) : CalibreEffect
 }

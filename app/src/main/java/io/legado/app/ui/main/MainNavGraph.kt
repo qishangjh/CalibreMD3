@@ -547,9 +547,6 @@ fun MainActivity.mainEntryProvider(
             onOpenSettings = {
                 onNavigateToRoute(MainRouteSettings)
             },
-            onNavigateToCalibre = {
-                onNavigateToRoute(MainRouteCalibre)
-            },
             onOpenCalibreBook = { bookUrl ->
                 onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl))
             },
@@ -696,13 +693,6 @@ fun MainActivity.mainEntryProvider(
             },
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = LocalNavAnimatedContentScope.current,
-        )
-    }
-
-    entry<MainRouteCalibre> {
-        CalibreRoute(
-            onBack = onNavigateBack,
-            onOpenBook = { bookUrl -> onNavigateToRoute(MainRouteReadBook(bookUrl = bookUrl)) },
         )
     }
 
@@ -2343,7 +2333,6 @@ private fun MainEntryNavigation.SettingsDestinationContent(
             val context = LocalContext.current
             MyRouteScreen(
                 onOpenSettings = { onNavigateToRoute(MainRouteSettings) },
-                onNavigateToCalibre = { onNavigateToRoute(MainRouteCalibre) },
                 onNavigateToChat = { onNavigateToRoute(MainRouteAiChat()) },
                 onNavigate = { event ->
                     when (event) {
