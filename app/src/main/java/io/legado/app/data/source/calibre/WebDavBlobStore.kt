@@ -116,8 +116,10 @@ class WebDavBlobStore(
         }
     }
 
-    private fun encodeSegment(segment: String): String =
-        URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+    private fun encodeSegment(segment: String): String {
+        require(segment != "." && segment != ".." && !segment.contains('\\')) { "非法路径段: $segment" }
+        return URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+    }
 
     private fun withAuth(headers: Map<String, String>): Map<String, String> =
         if (authHeader == null) headers else headers + ("Authorization" to authHeader)
@@ -129,10 +131,12 @@ class WebDavBlobStore(
         body: ByteArray?,
     ): HttpTransportResponse {
         var currentUrl = url
+        var currentMethod = method
+        var currentBody = body
         var hops = 0
         while (true) {
             val headers = if (sameOrigin(baseUrl, currentUrl)) withAuth(extraHeaders) else extraHeaders
-            val response = transport.request(method, currentUrl, headers, body)
+            val response = transport.request(currentMethod, currentUrl, headers, currentBody)
             if (response.status !in REDIRECT_CODES) return response
             val location = response.header("Location")
             response.body.close()
@@ -142,10 +146,21 @@ class WebDavBlobStore(
             if (++hops > maxRedirects) {
                 throw WebDavRemoteException(response.status, "重定向次数超过上限")
             }
-            currentUrl = runCatching { URI.create(currentUrl).resolve(location).toString() }
+            val nextUrl = runCatching { URI.create(currentUrl).resolve(location).toString() }
                 .getOrElse { throw WebDavRemoteException(response.status, "重定向地址无效") }
+            // 303 必须改为 GET 且丢弃 body；307/308 保持原方法与 body；301/302 保留原方法（WebDAV 兼容）。
+            val (nextMethod, nextBody) = redirectRequest(response.status, currentMethod, currentBody)
+            currentUrl = nextUrl
+            currentMethod = nextMethod
+            currentBody = nextBody
         }
     }
+
+    private fun redirectRequest(status: Int, method: String, body: ByteArray?): Pair<String, ByteArray?> =
+        when (status) {
+            303 -> "GET" to null
+            else -> method to body
+        }
 
     private fun parseMultiStatus(xml: String, requestUrl: String): List<BlobEntry> {
         val document = try {
@@ -235,8 +250,15 @@ class WebDavBlobStore(
         val b = URI.create(second)
         a.scheme.equals(b.scheme, ignoreCase = true) &&
             a.host.equals(b.host, ignoreCase = true) &&
-            a.port == b.port
+            normalizedPort(a) == normalizedPort(b)
     }.getOrDefault(false)
+
+    private fun normalizedPort(uri: URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        else -> -1
+    }
 
     private companion object {
         val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)

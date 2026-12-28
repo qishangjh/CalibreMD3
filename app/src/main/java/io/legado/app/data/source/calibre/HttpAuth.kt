@@ -3,7 +3,10 @@ package io.legado.app.data.source.calibre
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 401 挑战解析结果；目前仅处理 Basic 与 Digest(MD5)。 */
 sealed interface HttpAuthChallenge {
@@ -31,6 +34,9 @@ class HttpAuthClient(
 ) {
     private val hasCredentials = username.isNotEmpty() || password.isNotEmpty()
 
+    /** 每个 nonce 的递增计数（Digest nc），nonce 变化时新 nonce 从 1 重新开始。 */
+    private val nonceCounts = ConcurrentHashMap<String, AtomicInteger>()
+
     suspend fun get(
         url: String,
         extraHeaders: Map<String, String> = emptyMap(),
@@ -52,7 +58,10 @@ class HttpAuthClient(
             if (response.status == 401 && hasCredentials && sameOrigin(baseUrl, currentUrl) &&
                 authAttempts < MAX_AUTH_ATTEMPTS
             ) {
-                val challenge = parseChallenge(response.header("WWW-Authenticate"))
+                val challenges = response.headers.entries
+                    .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) }
+                    .flatMap { it.value }
+                val challenge = parseChallenges(challenges)
                 if (challenge != null) {
                     response.body.close()
                     authHeader = buildAuthHeader("GET", currentUrl, challenge)
@@ -99,19 +108,25 @@ class HttpAuthClient(
         challenge: HttpAuthChallenge.Digest,
     ): String {
         val uri = digestUri(url)
-        val algorithm = challenge.algorithm?.uppercase()
-        var ha1 = md5Hex("$username:${challenge.realm}:$password")
-        val cnonce = UUID.randomUUID().toString().replace("-", "").take(16)
-        if (algorithm == "MD5-SESS") {
-            ha1 = md5Hex("$ha1:${challenge.nonce}:$cnonce")
+        val algorithm = challenge.algorithm?.uppercase(Locale.ROOT)
+        val hash: (String) -> String = when (algorithm) {
+            null, "MD5", "MD5-SESS" -> ::md5Hex
+            "SHA-256", "SHA-256-SESS" -> ::sha256Hex
+            else -> throw LibrarySourceException("不支持的 Digest 算法: ${challenge.algorithm}")
         }
-        val ha2 = md5Hex("$method:$uri")
+        val session = algorithm?.endsWith("-SESS") == true
+        var ha1 = hash("$username:${challenge.realm}:$password")
+        val cnonce = UUID.randomUUID().toString().replace("-", "").take(16)
+        if (session) {
+            ha1 = hash("$ha1:${challenge.nonce}:$cnonce")
+        }
+        val ha2 = hash("$method:$uri")
         val qop = challenge.qop?.split(',')?.map { it.trim() }?.firstOrNull { it.equals("auth", ignoreCase = true) }
-        val nc = "00000001"
+        val nc = nextNonceCount(challenge.nonce)
         val response = if (qop != null) {
-            md5Hex("$ha1:${challenge.nonce}:$nc:$cnonce:$qop:$ha2")
+            hash("$ha1:${challenge.nonce}:$nc:$cnonce:$qop:$ha2")
         } else {
-            md5Hex("$ha1:${challenge.nonce}:$ha2")
+            hash("$ha1:${challenge.nonce}:$ha2")
         }
         return buildString {
             append("Digest username=\"").append(escape(username)).append("\", ")
@@ -141,35 +156,72 @@ class HttpAuthClient(
 
     private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
 
+    private fun nextNonceCount(nonce: String): String {
+        val counter = nonceCounts.computeIfAbsent(nonce) { AtomicInteger(0) }
+        return String.format(Locale.ROOT, "%08x", counter.incrementAndGet())
+    }
+
     private fun sameOrigin(first: String, second: String): Boolean = runCatching {
         val a = URI.create(first)
         val b = URI.create(second)
         a.scheme.equals(b.scheme, ignoreCase = true) &&
             a.host.equals(b.host, ignoreCase = true) &&
-            a.port == b.port
+            normalizedPort(a) == normalizedPort(b)
     }.getOrDefault(false)
+
+    private fun normalizedPort(uri: URI): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        else -> -1
+    }
 
     companion object {
         private const val MAX_AUTH_ATTEMPTS = 2
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
-        fun parseChallenge(header: String?): HttpAuthChallenge? {
-            val value = header?.trim().orEmpty()
-            if (value.isEmpty()) return null
-            if (value.startsWith("Digest", ignoreCase = true)) {
-                val params = parseAuthParams(value.substring("Digest".length))
-                val realm = params["realm"] ?: return null
-                val nonce = params["nonce"] ?: return null
-                return HttpAuthChallenge.Digest(
-                    realm = realm,
-                    nonce = nonce,
-                    qop = params["qop"],
-                    opaque = params["opaque"],
-                    algorithm = params["algorithm"],
-                )
+        /** 兼容单头形式：多个 challenge 用逗号拼接时也能拆出 Digest/Basic。 */
+        private val SCHEME_PATTERN = Regex("""(?i)(?:^|,)\s*(Basic|Digest|Negotiate|NTLM|Bearer)\s+""")
+
+        fun parseChallenge(header: String?): HttpAuthChallenge? =
+            if (header.isNullOrBlank()) null else parseChallenges(listOf(header))
+
+        /** 解析全部 WWW-Authenticate 头值：Digest 优先，Basic 兜底。 */
+        fun parseChallenges(values: List<String>): HttpAuthChallenge? {
+            var digest: HttpAuthChallenge.Digest? = null
+            var basic = false
+            for (raw in values) {
+                for ((scheme, paramsText) in splitChallenges(raw)) {
+                    when (scheme.lowercase(Locale.ROOT)) {
+                        "digest" -> if (digest == null) {
+                            val params = parseAuthParams(paramsText)
+                            val realm = params["realm"]
+                            val nonce = params["nonce"]
+                            if (realm != null && nonce != null) {
+                                digest = HttpAuthChallenge.Digest(
+                                    realm = realm,
+                                    nonce = nonce,
+                                    qop = params["qop"],
+                                    opaque = params["opaque"],
+                                    algorithm = params["algorithm"],
+                                )
+                            }
+                        }
+                        "basic" -> basic = true
+                    }
+                }
             }
-            if (value.startsWith("Basic", ignoreCase = true)) return HttpAuthChallenge.Basic
-            return null
+            return digest ?: if (basic) HttpAuthChallenge.Basic else null
+        }
+
+        private fun splitChallenges(value: String): List<Pair<String, String>> {
+            val matches = SCHEME_PATTERN.findAll(value).toList()
+            if (matches.isEmpty()) return emptyList()
+            return matches.mapIndexed { index, match ->
+                val start = match.range.last + 1
+                val end = if (index + 1 < matches.size) matches[index + 1].range.first else value.length
+                match.groupValues[1] to value.substring(start, end).trim().trimEnd(',').trim()
+            }
         }
 
         private fun parseAuthParams(text: String): Map<String, String> {
@@ -186,6 +238,10 @@ class HttpAuthClient(
 
         fun md5Hex(value: String): String =
             MessageDigest.getInstance("MD5").digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        fun sha256Hex(value: String): String =
+            MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
     }
 }
