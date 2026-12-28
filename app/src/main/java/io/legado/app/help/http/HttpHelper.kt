@@ -4,6 +4,7 @@ import io.legado.app.constant.AppConst
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.help.CacheManager
 import io.legado.app.help.ConcurrentRateLimiter
+import io.legado.app.help.coil.isLikelyCoverImage
 import io.legado.app.help.glide.progress.ProgressManager.LISTENER
 import io.legado.app.help.glide.progress.ProgressResponseBody
 import io.legado.app.help.glide.progress.ProgressUrlTag
@@ -55,18 +56,46 @@ val cookieJar by lazy {
 }
 
 /**
- * 强制缓存拦截器，对于封面请求（由CoverFetcher标记），强制缓存30天
+ * 强制缓存拦截器，对于封面请求（由CoverFetcher标记），只给图片响应强制缓存30天。
+ *
+ * 防盗链/鉴权失败常以 200 返回 HTML/JSON，且 Content-Type 可能是
+ * application/octet-stream 或干脆缺失；若这类响应也被强制缓存，之后 30 天内
+ * CoverFetcher 的 FORCE_CACHE 会一直读到错误页，封面持续不显示。
+ * 因此除显式声明 image/ 前缀的响应外，一律用 peekBody 做魔数嗅探（不消耗原 body），
+ * 仅确认为项目支持的图片格式才注入 30 天缓存，否则改为 no-store。
  */
 private val cacheControlInterceptor = Interceptor { chain ->
     val request = chain.request()
     val response = chain.proceed(request)
-    if (request.tag() === io.legado.app.help.coil.CoverFetcher.COVER_REQUEST_TAG) {
+    if (request.tag() !== io.legado.app.help.coil.CoverFetcher.COVER_REQUEST_TAG ||
+        !response.isSuccessful
+    ) {
+        return@Interceptor response
+    }
+    // image/svg+xml 是合法图片类型，不能用 contains("xml") 误判为 XML 错误页
+    val declaredImage = response.header("Content-Type")
+        ?.substringBefore(';')
+        ?.trim()
+        .orEmpty()
+        .startsWith("image/", true)
+    val isImage = declaredImage || try {
+        // peekBody 从原 body 复制前缀缓冲区，不会消耗后续解码要读的流；
+        // 1024 字节窗口与 CoverFileCache 文件版探测一致，兼容长 prolog 的 SVG。
+        response.peekBody(1024L).use { it.bytes() }.let { isLikelyCoverImage(it) }
+    } catch (e: Exception) {
+        false
+    }
+    if (isImage) {
         response.newBuilder()
             .header("Cache-Control", "public, max-age=2592000")
             .removeHeader("Pragma")
             .build()
     } else {
-        response
+        response.newBuilder()
+            .header("Cache-Control", "no-store")
+            .removeHeader("Pragma")
+            .removeHeader("Expires")
+            .build()
     }
 }
 
