@@ -14,7 +14,6 @@ import coil3.request.crossfade
 import coil3.request.maxBitmapSize
 import coil3.request.transformations
 import coil3.size.Size
-import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.source.SourceHelp
@@ -187,11 +186,6 @@ class CoverInterceptor(
             val isManga = request.extras[CoverExtras.Manga] == true
             val bookUrl = request.extras[CoverExtras.BookUrl]
             val preferCache = request.extras[CoverExtras.PreferCache] == true
-            val sourceOrigin = request.extras[CoverExtras.SourceOrigin]
-            AppLog.put(
-                "封面拦截 data=${data.take(160)} manga=$isManga bookUrl=$bookUrl " +
-                    "preferCache=$preferCache origin=$sourceOrigin"
-            )
             if (!isManga && !data.startsWith("data:", true)) {
                 val exactFile = CoverFileCache.read(data)
                 val cachedFile = exactFile
@@ -204,10 +198,6 @@ class CoverInterceptor(
                             CoverFileCache.ensureAlias(bookUrl, file)
                         }
                     }
-                    AppLog.put(
-                        "封面本地命中 exact=${exactFile != null} file=${file.name} " +
-                            "size=${file.length()} data=${data.take(120)}"
-                    )
                     val localRequest = request.newBuilder()
                         .data(file)
                         .build()
@@ -215,6 +205,7 @@ class CoverInterceptor(
                 }
             }
 
+            val sourceOrigin = request.extras[CoverExtras.SourceOrigin]
             val source = sourceOrigin?.let { origin ->
                 withContext(Dispatchers.IO) {
                     SourceHelp.getSource(origin)
@@ -226,26 +217,13 @@ class CoverInterceptor(
                 resolvedUrlCache[cacheKey]
             }
 
-            val resolved = cached ?: try {
-                withContext(Dispatchers.IO) {
-                    AnalyzeUrl(data, source = source).getUrlAndHeaders()
-                }.also { result ->
-                    synchronized(resolvedUrlCache) {
-                        resolvedUrlCache[cacheKey] = result
-                    }
+            val (finalUrl, headers) = cached ?: withContext(Dispatchers.IO) {
+                AnalyzeUrl(data, source = source).getUrlAndHeaders()
+            }.also { result ->
+                synchronized(resolvedUrlCache) {
+                    resolvedUrlCache[cacheKey] = result
                 }
-            } catch (e: Exception) {
-                AppLog.put(
-                    "封面解析失败 data=${data.take(160)} source=${source?.getTag()} " +
-                        "origin=$sourceOrigin: ${e.message}"
-                )
-                throw e
             }
-            val (finalUrl, headers) = resolved
-            AppLog.put(
-                "封面解析 data=${data.take(120)} finalUrl=${finalUrl.take(160)} " +
-                    "headers=${headers.keys} cacheHit=${cached != null}"
-            )
 
             val newRequest = request.newBuilder()
                 .data(finalUrl)

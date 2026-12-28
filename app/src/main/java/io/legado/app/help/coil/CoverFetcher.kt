@@ -113,7 +113,7 @@ class CoverFetcher(
         var cachedDecodedBytes: ByteArray? = null
         var fromCache = false
         var httpContentType: String? = null
-        AppLog.put("封面开始 url=${url.take(160)} manga=$isManga source=${source?.getTag()} bookUrl=$bookUrl")
+        AppLog.putDebug("封面开始 url=$url manga=$isManga source=${source?.getTag()} bookUrl=$bookUrl")
         try {
             withContext(Dispatchers.IO) {
                 val cacheRequest = Request.Builder()
@@ -212,7 +212,6 @@ class CoverFetcher(
         // 流式分支：字节直接由解码器消费，这里只负责收尾，不再落 ByteArray。
         streamedSource?.let { stream ->
             clearFailure(url)
-            AppLog.put("封面流式完成 url=${url.take(120)}")
             return SourceFetchResult(
                 source = stream,
                 mimeType = null,
@@ -256,7 +255,6 @@ class CoverFetcher(
         if (!isManga && bookUrl != null) {
             withContext(Dispatchers.IO) { CoverFileCache.write(originalUrl, decodedBytes, bookUrl) }
         }
-        AppLog.put("封面完成 url=${url.take(120)} len=${decodedBytes.size} fromCache=$fromCache")
         return SourceFetchResult(
             source = ImageSource(
                 source = Buffer().write(decodedBytes),
