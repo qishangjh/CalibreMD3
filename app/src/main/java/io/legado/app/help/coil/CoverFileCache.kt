@@ -160,13 +160,15 @@ object CoverFileCache {
         maybeTrim()
     }
 
-    /** 设置页"清除封面缓存"调用 */
+    /** 设置页"清除封面缓存"调用；与 write/removeInvalidFile/maybeTrim 共用同一把锁 */
     fun clear() {
-        try {
-            cacheDir.deleteRecursively()
-            cacheDir.mkdirs()
-        } catch (e: Exception) {
-            // 清理失败下次重试
+        synchronized(cacheLock) {
+            try {
+                cacheDir.deleteRecursively()
+                cacheDir.mkdirs()
+            } catch (e: Exception) {
+                // 清理失败下次重试
+            }
         }
     }
 
@@ -175,17 +177,19 @@ object CoverFileCache {
         val now = System.currentTimeMillis()
         if (now - lastTrimTime < TRIM_INTERVAL_MS) return
         lastTrimTime = now
-        try {
-            val files = cacheDir.listFiles()?.toList() ?: return
-            var total = files.sumOf { it.length() }
-            if (total <= CACHE_MAX_BYTES) return
-            files.sortedBy { it.lastModified() }.forEach { f ->
-                if (total <= CACHE_TRIM_TO_BYTES) return
-                total -= f.length()
-                f.delete()
+        synchronized(cacheLock) {
+            try {
+                val files = cacheDir.listFiles()?.toList() ?: return
+                var total = files.sumOf { it.length() }
+                if (total <= CACHE_MAX_BYTES) return
+                files.sortedBy { it.lastModified() }.forEach { f ->
+                    if (total <= CACHE_TRIM_TO_BYTES) return
+                    total -= f.length()
+                    f.delete()
+                }
+            } catch (e: Exception) {
+                // 清理失败不影响图片加载
             }
-        } catch (e: Exception) {
-            // 清理失败不影响图片加载
         }
     }
 }

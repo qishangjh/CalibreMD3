@@ -214,11 +214,17 @@ fun clearHttpCache(type: HttpCacheType) {
         // 设置页“封面缓存”条目同时清掉持久化封面文件缓存（CoverFileCache，
         // 位于 filesDir/cover_cache，不在“清除缓存”目录扫描范围内），
         // 保证用户能彻底删除封面数据腾空间。
+        //
+        // 必须用 evictAll() 而不能用 Cache.delete()：delete() 会先 close() 再删目录，
+        // 而 okHttpClient / okHttpClientManga 是全局单例，Cache 一旦进入 closed 状态，
+        // 后续任何请求经 CacheInterceptor 都会抛 IllegalStateException("cache is closed")。
+        // evictAll() 只清空条目并保持 Cache 可读写，也避免重建 client 造成新旧实例混用
+        // （.proxyClient / getProxyClient / CoverFetcher.Factory 均持有原 client）。
         HttpCacheType.COVER -> {
-            okHttpClient.cache?.delete()
+            okHttpClient.cache?.evictAll()
             io.legado.app.help.coil.CoverFileCache.clear()
         }
-        HttpCacheType.MANGA -> okHttpClientManga.cache?.delete()
+        HttpCacheType.MANGA -> okHttpClientManga.cache?.evictAll()
     }
 }
 
