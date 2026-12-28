@@ -75,4 +75,8 @@
     <string name="library_delete_title">Delete library</string>
     <string name="library_delete_message">This removes “%1$s” from the list and clears its local cache and shelf links. Books already imported to your local shelf are kept. Cloud files are not deleted.</string>
     <string name="library_delete_confirm">Delete</string>
+    <string name="library_a11y_connect_disabled_scanning">Scanning folders…</string>
+    <string name="library_a11y_connect_disabled_no_library">No Calibre library in this folder</string>
+    <string name="library_a11y_source_unavailable">Coming soon</string>
+    <string name="library_a11y_delete_source">Delete %1$s</string>
 </resources>

@@ -75,4 +75,8 @@
     <string name="library_delete_title">删除书库</string>
     <string name="library_delete_message">将从列表移除「%1$s」，并清理该来源的本地缓存与书架关联；已导入本地书架的书籍会保留。不会删除云端文件。</string>
     <string name="library_delete_confirm">删除</string>
+    <string name="library_a11y_connect_disabled_scanning">正在扫描目录…</string>
+    <string name="library_a11y_connect_disabled_no_library">当前目录未发现 Calibre 书库</string>
+    <string name="library_a11y_source_unavailable">即将支持</string>
+    <string name="library_a11y_delete_source">删除 %1$s</string>
 </resources>

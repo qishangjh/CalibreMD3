@@ -75,4 +75,8 @@
     <string name="library_delete_title">刪除書庫</string>
     <string name="library_delete_message">將從清單移除「%1$s」，並清除該來源的本機快取與書架關聯；已匯入本機書架的書籍會保留。不會刪除雲端檔案。</string>
     <string name="library_delete_confirm">刪除</string>
+    <string name="library_a11y_connect_disabled_scanning">正在掃描目錄…</string>
+    <string name="library_a11y_connect_disabled_no_library">目前目錄未發現 Calibre 書庫</string>
+    <string name="library_a11y_source_unavailable">即將支援</string>
+    <string name="library_a11y_delete_source">刪除 %1$s</string>
 </resources>
