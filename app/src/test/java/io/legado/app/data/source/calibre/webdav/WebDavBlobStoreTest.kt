@@ -1,7 +1,11 @@
 package io.legado.app.data.source.calibre.webdav
 
 import io.legado.app.data.repository.CalibreLibraryRepository
+import io.legado.app.data.source.calibre.HttpAuthClient
+import io.legado.app.data.source.calibre.HttpTransport
+import io.legado.app.data.source.calibre.HttpTransportResponse
 import io.legado.app.data.source.calibre.JdbcCalibreQueryRunner
+import io.legado.app.data.source.calibre.LibrarySourceException
 import io.legado.app.data.source.calibre.PrefixedBlobStore
 import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.data.source.calibre.WebDavBlobStore
@@ -180,6 +184,246 @@ class WebDavBlobStoreTest {
             }
         } finally {
             server.close()
+        }
+    }
+
+    private class FakeTransport(
+        private val handler: (String, String, Map<String, String>, ByteArray?) ->
+            Triple<Int, Map<String, List<String>>, ByteArray>,
+    ) : HttpTransport {
+        data class Call(
+            val method: String,
+            val url: String,
+            val headers: Map<String, String>,
+            val body: ByteArray?,
+        )
+
+        val calls = mutableListOf<Call>()
+
+        override suspend fun request(
+            method: String,
+            url: String,
+            headers: Map<String, String>,
+            body: ByteArray?,
+        ): HttpTransportResponse {
+            calls += Call(method, url, headers, body)
+            val (status, responseHeaders, bytes) = handler(method, url, headers, body)
+            val source = object : BlobSource {
+                private var offset = 0
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (this.offset >= bytes.size) return -1
+                    val count = minOf(length, bytes.size - this.offset)
+                    System.arraycopy(bytes, this.offset, buffer, offset, count)
+                    this.offset += count
+                    return count
+                }
+
+                override fun close() = Unit
+            }
+            return HttpTransportResponse(status, responseHeaders, source)
+        }
+    }
+
+    private val emptyMultiStatus = """<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:"></D:multistatus>"""
+
+    private fun authHeaderOf(call: FakeTransport.Call): String? =
+        call.headers.entries.firstOrNull { it.key.equals("Authorization", ignoreCase = true) }?.value
+
+    private fun digestParam(header: String, name: String): String? {
+        val regex = Regex("""(?:^|[,\s])$name=(?:"([^"]*)"|([^,\s]+))""")
+        val match = regex.find(header) ?: return null
+        return match.groupValues[1].ifEmpty { match.groupValues[2] }
+    }
+
+    @Test
+    fun `303 redirect switches PROPFIND to GET without body`() = runBlocking {
+        val transport = FakeTransport { _, url, _, _ ->
+            if (url == "https://dav.example.com/dav") {
+                Triple(303, mapOf("Location" to listOf("/dav/next/")), ByteArray(0))
+            } else {
+                Triple(207, emptyMap(), emptyMultiStatus.toByteArray(Charsets.UTF_8))
+            }
+        }
+        val store = WebDavBlobStore("https://dav.example.com/dav", "user", "pass", transport)
+        store.list("")
+        assertEquals(2, transport.calls.size)
+        assertEquals("PROPFIND", transport.calls[0].method)
+        assertNotNull(transport.calls[0].body)
+        assertEquals("GET", transport.calls[1].method)
+        assertEquals("303 重定向后必须丢弃 body", null, transport.calls[1].body)
+        assertEquals("https://dav.example.com/dav/next/", transport.calls[1].url)
+    }
+
+    @Test
+    fun `307 redirect keeps method and body`() = runBlocking {
+        val transport = FakeTransport { _, url, _, _ ->
+            if (url == "https://dav.example.com/dav") {
+                Triple(307, mapOf("Location" to listOf("/dav/next/")), ByteArray(0))
+            } else {
+                Triple(207, emptyMap(), emptyMultiStatus.toByteArray(Charsets.UTF_8))
+            }
+        }
+        val store = WebDavBlobStore("https://dav.example.com/dav", "user", "pass", transport)
+        store.list("")
+        assertEquals(2, transport.calls.size)
+        assertEquals("PROPFIND", transport.calls[1].method)
+        assertNotNull(transport.calls[1].body)
+        assertArrayEquals(transport.calls[0].body, transport.calls[1].body)
+    }
+
+    @Test
+    fun `default https port is treated as same origin and keeps authorization`() = runBlocking {
+        val transport = FakeTransport { _, url, _, _ ->
+            if (url == "https://dav.example.com/dav") {
+                Triple(301, mapOf("Location" to listOf("https://dav.example.com:443/dav/next/")), ByteArray(0))
+            } else {
+                Triple(207, emptyMap(), emptyMultiStatus.toByteArray(Charsets.UTF_8))
+            }
+        }
+        val store = WebDavBlobStore("https://dav.example.com/dav", "user", "pass", transport)
+        store.list("")
+        assertEquals(2, transport.calls.size)
+        assertNotNull("同源（默认端口 443）重定向后仍应携带 Authorization", authHeaderOf(transport.calls[1]))
+        assertEquals(authHeaderOf(transport.calls[0]), authHeaderOf(transport.calls[1]))
+    }
+
+    @Test
+    fun `path segments with dot or dotdot are rejected`() = runBlocking {
+        val transport = FakeTransport { _, _, _, _ -> Triple(500, emptyMap(), ByteArray(0)) }
+        val store = WebDavBlobStore("https://dav.example.com/dav", "user", "pass", transport)
+        for (path in listOf("../secret", "a/../b", "./x", "a\\b")) {
+            try {
+                store.list(path)
+                fail("非法路径应被拒绝: $path")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("非法路径段"))
+            }
+        }
+        assertTrue("非法路径不应发出请求", transport.calls.isEmpty())
+    }
+
+    @Test
+    fun `digest nonce count increments for the same nonce`() = runBlocking {
+        val transport = FakeTransport { _, _, headers, _ ->
+            if (headers.entries.none { it.key.equals("Authorization", ignoreCase = true) }) {
+                Triple(
+                    401,
+                    mapOf(
+                        "WWW-Authenticate" to
+                            listOf("""Digest realm="r", nonce="n1", qop="auth", algorithm=MD5"""),
+                    ),
+                    ByteArray(0),
+                )
+            } else {
+                Triple(200, emptyMap(), "ok".toByteArray())
+            }
+        }
+        val client = HttpAuthClient(transport, "https://host/", "user", "pass")
+        client.get("https://host/a")
+        client.get("https://host/b")
+        assertEquals(4, transport.calls.size)
+        val first = transport.calls[1].headers.values.first { it.startsWith("Digest ") }
+        val second = transport.calls[3].headers.values.first { it.startsWith("Digest ") }
+        assertTrue(first.contains("nc=00000001"))
+        assertTrue("同一 nonce 的 nc 应递增", second.contains("nc=00000002"))
+    }
+
+    @Test
+    fun `digest is preferred over basic across multiple challenge headers`() = runBlocking {
+        val multiHeader = FakeTransport { _, _, headers, _ ->
+            if (headers.entries.none { it.key.equals("Authorization", ignoreCase = true) }) {
+                Triple(
+                    401,
+                    mapOf(
+                        "WWW-Authenticate" to listOf(
+                            """Basic realm="r"""",
+                            """Digest realm="r", nonce="n1", qop="auth"""",
+                        ),
+                    ),
+                    ByteArray(0),
+                )
+            } else {
+                Triple(200, emptyMap(), "ok".toByteArray())
+            }
+        }
+        val client = HttpAuthClient(multiHeader, "https://host/", "user", "pass")
+        client.get("https://host/a")
+        val auth = multiHeader.calls[1].headers.values.first { it.contains(" ") }
+        assertTrue("同时提供 Basic 与 Digest 应选 Digest", auth.startsWith("Digest "))
+
+        val joinedHeader = FakeTransport { _, _, headers, _ ->
+            if (headers.entries.none { it.key.equals("Authorization", ignoreCase = true) }) {
+                Triple(
+                    401,
+                    mapOf(
+                        "WWW-Authenticate" to
+                            listOf("""Basic realm="r", Digest realm="r", nonce="n1", qop="auth""""),
+                    ),
+                    ByteArray(0),
+                )
+            } else {
+                Triple(200, emptyMap(), "ok".toByteArray())
+            }
+        }
+        val joinedClient = HttpAuthClient(joinedHeader, "https://host/", "user", "pass")
+        joinedClient.get("https://host/a")
+        val joinedAuth = joinedHeader.calls[1].headers.values.first { it.contains(" ") }
+        assertTrue("逗号拼接的多 challenge 也应选 Digest", joinedAuth.startsWith("Digest "))
+        assertEquals("n1", digestParam(joinedAuth, "nonce"))
+    }
+
+    @Test
+    fun `sha256 digest algorithm uses sha256 for response`() = runBlocking {
+        val transport = FakeTransport { _, _, headers, _ ->
+            if (headers.entries.none { it.key.equals("Authorization", ignoreCase = true) }) {
+                Triple(
+                    401,
+                    mapOf(
+                        "WWW-Authenticate" to
+                            listOf("""Digest realm="r", nonce="abc", qop="auth", algorithm=SHA-256"""),
+                    ),
+                    ByteArray(0),
+                )
+            } else {
+                Triple(200, emptyMap(), "ok".toByteArray())
+            }
+        }
+        val client = HttpAuthClient(transport, "https://host/", "user", "pass")
+        client.get("https://host/a")
+        val auth = transport.calls[1].headers.values.first { it.startsWith("Digest ") }
+        val nc = digestParam(auth, "nc")!!
+        val cnonce = digestParam(auth, "cnonce")!!
+        val sha256: (String) -> String = { value ->
+            java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
+        val ha1 = sha256("user:r:pass")
+        val ha2 = sha256("GET:/a")
+        val expected = sha256("$ha1:abc:$nc:$cnonce:auth:$ha2")
+        assertEquals(64, expected.length)
+        assertEquals(expected, digestParam(auth, "response"))
+        assertTrue(auth.contains("algorithm=SHA-256"))
+    }
+
+    @Test
+    fun `unsupported digest algorithm fails explicitly`() = runBlocking {
+        val transport = FakeTransport { _, _, _, _ ->
+            Triple(
+                401,
+                mapOf(
+                    "WWW-Authenticate" to
+                        listOf("""Digest realm="r", nonce="abc", qop="auth", algorithm=SHA-512-256"""),
+                ),
+                ByteArray(0),
+            )
+        }
+        val client = HttpAuthClient(transport, "https://host/", "user", "pass")
+        try {
+            client.get("https://host/a")
+            fail("未知算法应抛出异常")
+        } catch (expected: LibrarySourceException) {
+            assertTrue(expected.message.orEmpty().contains("不支持的 Digest 算法"))
         }
     }
 
