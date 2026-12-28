@@ -266,13 +266,13 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 - 验证：`tools/jvm-verify` 测试通过；Android 编译/lint/真机未执行（当前环境缺 Android SDK 与子模块）。
 - 关联文档：审查报告归档为 `docs/dev/calibre-md3/代码审查报告-20261228.md`，后续计划见 `docs/dev/calibre-md3/后续优化项目书.md`。
 
-## 缺陷修复记录（Phase 0 / Phase 1）
+## 缺陷修复记录（Phase 0 / Phase 1 / Phase 2）
 
 | 阶段 | 合并内容 | 合并提交 | 验证 |
 |---|---|---|---|
 | Phase 0 | reader 租约与来源切换并发安全（BUG-04/HIGH-04）、认证异常透传（BUG-05/BUG-10）、OneDrive 401 重试单位（BUG-06）、format 校验与缓存路径安全（BUG-08）、分页复位与添加书库取消（HIGH-02/03）、全局搜索先切来源（HIGH-01） | `050bc461` | `tools/jvm-verify` 108 通过 |
 | Phase 1 | SQL 系列排序/精确筛选/多词搜索/语言大小写（BUG-01/02/03/12）、OPDS 评分尺度与格式白名单（BUG-09/HIGH-13）、缓存大小校验与 OneDrive 错误路径（BUG-11/HIGH-10）、导入唯一文件名与封面并发（HIGH-06/10.3）、初始化重试与状态恢复（BUG-07/HIGH-15/17/09）、OneDrive 令牌保留（HIGH-08） | `6abf90bf`、`0e36f55c`、`cea076ff`、`e475050c`、`65a37f8b`、`6caaa71f`、`55eb8954` | `tools/jvm-verify` 125 通过 |
-| Phase 2 | 已下发任务书 `docs/dev/calibre-md3/第三阶段下发任务书.md`（P2-T1 ~ P2-T7），未合并 | — | — |
+| Phase 2 | 下载严格大小校验与夹具对齐（P2-T1）、非活动 runtime 缓存与删除来源清理（HIGH-05/07/19/11 输入校验，P2-T2）、OPDS 空库与截断标记（HIGH-16，P2-T3）、WebDAV 重定向与 Digest nc/多 challenge/SHA-256（HIGH-11/12，P2-T4）、DataStore 配置损坏显式报错（HIGH-14，P2-T5）、搜索错误可见与换源排除内置书库（HIGH-18/20，P2-T6）、空状态/表单保存反馈/删除文案与失败提示（UI-02~06/10，P2-T7） | `5c5546e6`、`33f1ff49`、`2241a28c`、`b20ee8f9`、`8522c981`、`2669f8ad`、`3dbfeb92`、`020f9754` | `tools/jvm-verify` 143 通过 |
 
-- 详细审查与遗留：`docs/dev/calibre-md3/Phase0审查意见.md`、`Phase1审查意见.md`。
-- 当前环境缺 Android SDK 与子模块，Phase 0/1 的 Android 侧改动尚未编译/真机验证，需在 Android 环境补跑门禁。
+- 详细审查与遗留：`docs/dev/calibre-md3/Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`。
+- 当前环境缺 Android SDK 与子模块，Phase 0/1/2 的 Android 侧改动尚未编译/真机验证，需在 Android 环境补跑门禁。
