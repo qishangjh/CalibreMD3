@@ -23,6 +23,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +51,10 @@ class LibraryAddViewModel(
 
     private var authJob: Job? = null
     private var browseJob: Job? = null
+    /** 测试连接/添加/保存来源等一次性动作任务；离开页面时必须取消。 */
+    private var actionJob: Job? = null
+    /** 动作代次：重置/切页/发起新动作时递增，旧协程据此放弃写状态与保存来源。 */
+    private var actionGeneration = 0
     private var session: BrowseSession? = null
 
     private data class BrowseSession(
@@ -88,38 +94,50 @@ class LibraryAddViewModel(
     }
 
     private fun resetAll() {
-        authJob?.cancel(); authJob = null
-        browseJob?.cancel(); browseJob = null
+        cancelPendingWork()
         session = null
         _uiState.value = LibraryAddUiState()
     }
 
     private fun cancelAuth() {
-        authJob?.cancel(); authJob = null
-        browseJob?.cancel(); browseJob = null
+        cancelPendingWork()
         session = null
         _uiState.value = LibraryAddUiState()
     }
 
     private fun backToPicker() {
-        authJob?.cancel(); authJob = null
-        browseJob?.cancel(); browseJob = null
+        cancelPendingWork()
         session = null
         _uiState.value = LibraryAddUiState()
     }
 
     private fun openSource(page: AddLibraryPage) {
-        authJob?.cancel(); authJob = null
-        browseJob?.cancel(); browseJob = null
+        cancelPendingWork()
         session = null
         _uiState.value = LibraryAddUiState(page = page)
         if (page == AddLibraryPage.ONEDRIVE) startOneDrive()
+    }
+
+    /** 取消在途授权/浏览/动作任务并递增动作代次，使旧协程不再写回状态或保存来源。 */
+    private fun cancelPendingWork() {
+        authJob?.cancel(); authJob = null
+        browseJob?.cancel(); browseJob = null
+        actionJob?.cancel(); actionJob = null
+        actionGeneration++
+    }
+
+    private suspend fun actionStillValid(gen: Int, page: AddLibraryPage? = null): Boolean {
+        currentCoroutineContext().ensureActive()
+        if (gen != actionGeneration) return false
+        return page == null || _uiState.value.page == page
     }
 
     // ---------------- OneDrive ----------------
 
     private fun startOneDrive() {
         if (authJob?.isActive == true || browseJob?.isActive == true) return
+        actionJob?.cancel(); actionJob = null
+        actionGeneration++
         _uiState.update {
             it.copy(
                 page = AddLibraryPage.ONEDRIVE,
@@ -205,6 +223,8 @@ class LibraryAddViewModel(
                 _uiState.update { it.copy(errorMessage = e.message ?: "服务器地址无效", testOk = null) }
                 return
             }
+            actionJob?.cancel(); actionJob = null
+            actionGeneration++
             _uiState.update {
                 it.copy(
                     testOk = null,
@@ -220,7 +240,9 @@ class LibraryAddViewModel(
                 "/",
             )
         } else {
-            viewModelScope.launch {
+            val gen = ++actionGeneration
+            actionJob?.cancel()
+            actionJob = viewModelScope.launch {
                 _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null, testOk = null) }
                 try {
                     withContext(Dispatchers.IO) {
@@ -228,13 +250,18 @@ class LibraryAddViewModel(
                             WebDavBlobStore(baseUrl, username, password, transport).list("/")
                         }
                     }
+                    if (!actionStillValid(gen)) return@launch
                     _uiState.update { it.copy(busy = false, status = null, testOk = true) }
                 } catch (e: TimeoutCancellationException) {
-                    _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                    if (gen == actionGeneration) {
+                        _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = friendly(e)) }
+                    if (gen == actionGeneration) {
+                        _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = friendly(e)) }
+                    }
                 }
             }
         }
@@ -251,28 +278,37 @@ class LibraryAddViewModel(
             _uiState.update { it.copy(errorMessage = message, testOk = null) }
             return
         }
-        viewModelScope.launch {
+        val gen = ++actionGeneration
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null, testOk = null) }
             try {
                 withContext(Dispatchers.IO) { probeCatalog(page, baseUrl, username, password) }
+                if (!actionStillValid(gen, page)) return@launch
                 if (!connect) {
                     _uiState.update { it.copy(busy = false, status = null, testOk = true) }
                 } else {
                     val config = withContext(Dispatchers.IO) {
+                        if (!actionStillValid(gen, page)) return@withContext null
                         if (page == AddLibraryPage.CONTENT_SERVER) {
                             sources.addContentServer("", baseUrl, username, password)
                         } else {
                             sources.addOpds("", baseUrl, username, password)
                         }
                     }
+                    if (config == null || !actionStillValid(gen, page)) return@launch
                     _uiState.update { it.copy(busy = false, status = null, testOk = true, addedId = config.id) }
                 }
             } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                if (gen == actionGeneration) {
+                    _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = friendly(e)) }
+                if (gen == actionGeneration) {
+                    _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = friendly(e)) }
+                }
             }
         }
     }
@@ -359,10 +395,13 @@ class LibraryAddViewModel(
         if (state.busy) return
         val relative = state.path.trim('/')
         val name = relative.substringAfterLast('/').ifBlank { target.title }
-        viewModelScope.launch {
+        val gen = ++actionGeneration
+        actionJob?.cancel()
+        actionJob = viewModelScope.launch {
             _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null) }
             try {
                 val config = withContext(Dispatchers.IO) {
+                    if (!actionStillValid(gen)) return@withContext null
                     when (target.page) {
                         AddLibraryPage.ONEDRIVE -> sources.addOneDrive(name, relative, null)
                         AddLibraryPage.WEBDAV ->
@@ -370,12 +409,14 @@ class LibraryAddViewModel(
                         else -> error("不支持的来源")
                     }
                 }
+                if (config == null || !actionStillValid(gen)) return@launch
                 _uiState.update { it.copy(busy = false, status = null, addedId = config.id) }
             } catch (e: CancellationException) {
-                _uiState.update { it.copy(busy = false, status = null) }
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(busy = false, status = null, errorMessage = e.message ?: "保存书库失败") }
+                if (gen == actionGeneration) {
+                    _uiState.update { it.copy(busy = false, status = null, errorMessage = e.message ?: "保存书库失败") }
+                }
             }
         }
     }
