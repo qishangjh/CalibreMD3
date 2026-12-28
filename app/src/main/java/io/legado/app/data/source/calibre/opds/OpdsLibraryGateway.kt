@@ -218,9 +218,10 @@ class OpdsLibraryGateway(
     private fun toBook(entry: OpdsEntry): CalibreBook {
         val authors = entry.authors.ifEmpty { listOf("未知作者") }
         val formats = entry.links.filter { it.isAcquisition() }
-            .map { link ->
+            .mapNotNull { link ->
+                val format = opdsFormatOf(link) ?: return@mapNotNull null
                 CalibreFormat(
-                    format = opdsFormatOf(link),
+                    format = format,
                     name = entry.title,
                     size = link.size,
                     relativePath = link.href,

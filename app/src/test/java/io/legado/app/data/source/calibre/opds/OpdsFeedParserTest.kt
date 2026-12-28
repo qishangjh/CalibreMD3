@@ -154,4 +154,66 @@ class OpdsFeedParserTest {
         }
         throw AssertionError("非 Atom 文档应抛出解析错误")
     }
+
+    @Test
+    fun `rating scale distinguishes calibre ten-point values and generic five-point meta`() {
+        fun entry(id: String, meta: String = "", content: String = "") = """
+  <entry>
+    <title>Book $id</title>
+    <id>urn:rating:$id</id>
+    $meta
+    ${if (content.isNotEmpty()) "<content type=\"xhtml\"><div xmlns=\"http://www.w3.org/1999/xhtml\">$content</div></content>" else ""}
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/get/epub/$id"/>
+  </entry>"""
+        val xml = "<feed xmlns=\"http://www.w3.org/2005/Atom\">" +
+            entry("2", meta = "<meta name=\"calibre:rating\" content=\"2\"/>") +
+            entry("4", meta = "<meta name=\"calibre:rating\" content=\"4\"/>") +
+            entry("6", meta = "<meta name=\"calibre:rating\" content=\"6\"/>") +
+            entry("8", meta = "<meta name=\"calibre:rating\" content=\"8\"/>") +
+            entry("10", meta = "<meta name=\"calibre:rating\" content=\"10\"/>") +
+            entry("line4", content = "RATING: 4<br/>TAGS: 测试") +
+            entry("line8", content = "评分：8<br/>标签：测试") +
+            entry("generic4", meta = "<meta name=\"rating\" content=\"4\"/>") +
+            "</feed>"
+        val feed = OpdsFeedParser.parse(xml, "http://h/opds")
+        val ratings = feed.entries.associate { it.rawId to it.rating }
+        assertEquals(1, ratings["urn:rating:2"])
+        assertEquals(2, ratings["urn:rating:4"])
+        assertEquals(3, ratings["urn:rating:6"])
+        assertEquals(4, ratings["urn:rating:8"])
+        assertEquals(5, ratings["urn:rating:10"])
+        assertEquals(2, ratings["urn:rating:line4"])
+        assertEquals(4, ratings["urn:rating:line8"])
+        assertEquals(4, ratings["urn:rating:generic4"])
+    }
+
+    @Test
+    fun `format whitelist rejects unknown mime and falls back to url inference only`() {
+        fun link(type: String, href: String) = OpdsLink(href = href, rel = "http://opds-spec.org/acquisition", type = type)
+
+        assertEquals("EPUB", opdsFormatOf(link("application/epub+zip", "http://h/download/1")))
+        assertEquals("EPUB", opdsFormatOf(link("application/octet-stream", "http://h/download/book.epub")))
+        assertEquals("PDF", opdsFormatOf(link("application/octet-stream", "http://h/get/pdf/123")))
+        assertEquals("DOCX", opdsFormatOf(link("application/octet-stream", "http://h/books/file.docx")))
+        assertNull(opdsFormatOf(link("application/octet-stream", "http://h/download/raw")))
+        assertNull(opdsFormatOf(link("", "http://h/download/raw")))
+        assertNull(opdsFormatOf(link("application/x-made-up", "http://h/download/blob")))
+        assertNull(opdsFormatOf(link("application/octet-stream", "http://h/download/archive.zip")))
+
+        val xml = """<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>混合格式</title>
+    <id>urn:fmt:1</id>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/get/epub/1"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/octet-stream" href="/download/book.mobi"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/octet-stream" href="/download/raw"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/x-made-up" href="/download/blob"/>
+  </entry>
+</feed>"""
+        val entry = OpdsFeedParser.parse(xml, "http://h/opds").entries.single()
+        val formats = entry.acquisitionLinks.mapNotNull(::opdsFormatOf)
+        assertEquals(listOf("EPUB", "MOBI"), formats)
+        assertFalse(formats.contains("FILE"))
+        assertFalse(formats.contains("OCTETSTREAM"))
+    }
 }
