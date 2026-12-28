@@ -128,6 +128,7 @@ class CalibreMetadataReader(
 
     private companion object {
         const val COUNT_CACHE_SIZE = 4
+        const val MAX_QUERY_TOKENS = 8
     }
 
     private fun distinctValues(requiredTables: List<String>, column: String, sql: String): List<String> {
@@ -145,54 +146,65 @@ class CalibreMetadataReader(
 
         val q = filter.query.trim()
         if (q.isNotEmpty()) {
-            val parts = mutableListOf<String>()
-            val like = "%${escapeLike(q)}%"
-            parts += "b.title LIKE ? ESCAPE '\\'"
-            args += like
-            if (hasTables("authors", "books_authors_link")) {
-                parts += "EXISTS (SELECT 1 FROM books_authors_link l JOIN authors a ON a.id = l.author WHERE l.book = b.id AND a.name LIKE ? ESCAPE '\\')"
+            // 多词查询：按空白拆 token（去重、最多 MAX_QUERY_TOKENS 个），token 间 AND，单 token 跨字段 OR。
+            val tokens = q.split(WHITESPACE).filter { it.isNotEmpty() }.distinct().take(MAX_QUERY_TOKENS)
+            tokens.forEach { token ->
+                val parts = mutableListOf<String>()
+                val like = "%${escapeLike(token)}%"
+                parts += "b.title LIKE ? ESCAPE '\\'"
                 args += like
+                if (hasTables("authors", "books_authors_link")) {
+                    parts += "EXISTS (SELECT 1 FROM books_authors_link l JOIN authors a ON a.id = l.author WHERE l.book = b.id AND a.name LIKE ? ESCAPE '\\')"
+                    args += like
+                }
+                if (hasTables("series", "books_series_link")) {
+                    parts += "EXISTS (SELECT 1 FROM books_series_link l JOIN series s ON s.id = l.series WHERE l.book = b.id AND s.name LIKE ? ESCAPE '\\')"
+                    args += like
+                }
+                if (hasTables("tags", "books_tags_link")) {
+                    parts += "EXISTS (SELECT 1 FROM books_tags_link l JOIN tags t ON t.id = l.tag WHERE l.book = b.id AND t.name LIKE ? ESCAPE '\\')"
+                    args += like
+                }
+                if (hasColumn("books", "publisher")) {
+                    parts += "b.publisher LIKE ? ESCAPE '\\'"
+                    args += like
+                } else if (hasTables("publishers", "books_publishers_link")) {
+                    parts += "EXISTS (SELECT 1 FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher WHERE l.book = b.id AND p.name LIKE ? ESCAPE '\\')"
+                    args += like
+                }
+                if (hasTable("comments")) {
+                    parts += "EXISTS (SELECT 1 FROM comments c WHERE c.book = b.id AND c.text LIKE ? ESCAPE '\\')"
+                    args += like
+                }
+                conditions += "(${parts.joinToString(" OR ")})"
             }
-            if (hasTables("series", "books_series_link")) {
-                parts += "EXISTS (SELECT 1 FROM books_series_link l JOIN series s ON s.id = l.series WHERE l.book = b.id AND s.name LIKE ? ESCAPE '\\')"
-                args += like
-            }
-            if (hasTables("tags", "books_tags_link")) {
-                parts += "EXISTS (SELECT 1 FROM books_tags_link l JOIN tags t ON t.id = l.tag WHERE l.book = b.id AND t.name LIKE ? ESCAPE '\\')"
-                args += like
-            }
-            if (hasTable("comments")) {
-                parts += "EXISTS (SELECT 1 FROM comments c WHERE c.book = b.id AND c.text LIKE ? ESCAPE '\\')"
-                args += like
-            }
-            conditions += "(${parts.joinToString(" OR ")})"
         }
 
         filter.author?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             if (hasTables("authors", "books_authors_link")) {
-                conditions += "EXISTS (SELECT 1 FROM books_authors_link l JOIN authors a ON a.id = l.author WHERE l.book = b.id AND a.name LIKE ? ESCAPE '\\')"
-                args += "%${escapeLike(value)}%"
+                conditions += "EXISTS (SELECT 1 FROM books_authors_link l JOIN authors a ON a.id = l.author WHERE l.book = b.id AND a.name = ? COLLATE NOCASE)"
+                args += value
             } else conditions += "0"
         }
         filter.series?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             if (hasTables("series", "books_series_link")) {
-                conditions += "EXISTS (SELECT 1 FROM books_series_link l JOIN series s ON s.id = l.series WHERE l.book = b.id AND s.name LIKE ? ESCAPE '\\')"
-                args += "%${escapeLike(value)}%"
+                conditions += "EXISTS (SELECT 1 FROM books_series_link l JOIN series s ON s.id = l.series WHERE l.book = b.id AND s.name = ? COLLATE NOCASE)"
+                args += value
             } else conditions += "0"
         }
         filter.tag?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             if (hasTables("tags", "books_tags_link")) {
-                conditions += "EXISTS (SELECT 1 FROM books_tags_link l JOIN tags t ON t.id = l.tag WHERE l.book = b.id AND t.name LIKE ? ESCAPE '\\')"
-                args += "%${escapeLike(value)}%"
+                conditions += "EXISTS (SELECT 1 FROM books_tags_link l JOIN tags t ON t.id = l.tag WHERE l.book = b.id AND t.name = ? COLLATE NOCASE)"
+                args += value
             } else conditions += "0"
         }
         filter.publisher?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             if (hasColumn("books", "publisher")) {
-                conditions += "b.publisher LIKE ? ESCAPE '\\'"
-                args += "%${escapeLike(value)}%"
+                conditions += "b.publisher = ? COLLATE NOCASE"
+                args += value
             } else if (hasTables("publishers", "books_publishers_link")) {
-                conditions += "EXISTS (SELECT 1 FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher WHERE l.book = b.id AND p.name LIKE ? ESCAPE '\\')"
-                args += "%${escapeLike(value)}%"
+                conditions += "EXISTS (SELECT 1 FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher WHERE l.book = b.id AND p.name = ? COLLATE NOCASE)"
+                args += value
             } else conditions += "0"
         }
         filter.format?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
@@ -204,8 +216,8 @@ class CalibreMetadataReader(
         }
         filter.language?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
             if (hasTables("languages", "books_languages_link")) {
-                conditions += "EXISTS (SELECT 1 FROM books_languages_link l JOIN languages lg ON lg.id = l.lang_code WHERE l.book = b.id AND lg.lang_code = ?)"
-                args += value.lowercase()
+                conditions += "EXISTS (SELECT 1 FROM books_languages_link l JOIN languages lg ON lg.id = l.lang_code WHERE l.book = b.id AND LOWER(lg.lang_code) = LOWER(?))"
+                args += value
             } else conditions += "0"
         }
         if (filter.minStars > 0) {
@@ -221,20 +233,34 @@ class CalibreMetadataReader(
 
     private fun buildOrderBy(sort: LibSort, descending: Boolean): String {
         val dir = if (descending) "DESC" else "ASC"
+        if (sort == LibSort.SERIES) {
+            // 同一系列必须连续：先按系列名分组（无系列排最后），再按 series_index、id。
+            val nameExpr = seriesNameExpr()
+            val indexExpr = if (hasColumn("books", "series_index")) "COALESCE(b.series_index, 0)" else "b.id"
+            return "CASE WHEN $nameExpr IS NULL OR $nameExpr = '' THEN 1 ELSE 0 END ASC, " +
+                "$nameExpr COLLATE NOCASE $dir, $indexExpr $dir, b.id ASC"
+        }
         val expr = when (sort) {
             LibSort.TITLE -> if (hasColumn("books", "sort")) "COALESCE(NULLIF(b.sort, ''), b.title)" else "b.title"
             LibSort.AUTHOR -> if (hasColumn("books", "author_sort")) "COALESCE(NULLIF(b.author_sort, ''), b.title)" else "b.title"
             LibSort.TIMESTAMP -> if (hasColumn("books", "timestamp")) "b.timestamp" else "b.id"
-            LibSort.SERIES -> if (hasColumn("books", "series_index")) "b.series_index" else "b.id"
             LibSort.RATING -> if (hasTables("ratings", "books_ratings_link")) {
                 "(SELECT MAX(r.rating) FROM books_ratings_link l JOIN ratings r ON r.id = l.rating WHERE l.book = b.id)"
             } else "b.id"
             LibSort.SIZE -> if (hasTable("data")) {
                 "(SELECT MAX(d.uncompressed_size) FROM data d WHERE d.book = b.id)"
             } else "b.id"
+            LibSort.SERIES -> "b.id"
         }
         return "$expr $dir, b.id ASC"
     }
+
+    /** 书籍所属系列名（相关子查询，不改变主查询 FROM）；缺少系列表时返回 NULL。 */
+    private fun seriesNameExpr(): String =
+        if (hasTables("series", "books_series_link")) {
+            "(SELECT s.name FROM books_series_link l JOIN series s ON s.id = l.series " +
+                "WHERE l.book = b.id ORDER BY s.name LIMIT 1)"
+        } else "NULL"
 
     private fun loadBooks(ids: List<Long>): List<CalibreBook> {
         if (ids.isEmpty()) return emptyList()
