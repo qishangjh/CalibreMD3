@@ -1,11 +1,14 @@
 package io.legado.app.data.source.calibre.onedrive
 
+import io.legado.app.data.source.calibre.HttpTransport
+import io.legado.app.data.source.calibre.HttpTransportResponse
 import io.legado.app.data.source.calibre.InMemoryOneDriveTokenStore
 import io.legado.app.data.source.calibre.JdkOneDriveHttpTransport
 import io.legado.app.data.source.calibre.OneDriveAuthClient
 import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
 import io.legado.app.data.source.calibre.OneDriveBlobStore
 import io.legado.app.data.source.calibre.OneDriveRateLimitException
+import io.legado.app.data.source.calibre.OneDriveRemoteException
 import io.legado.app.data.source.calibre.OneDriveToken
 import io.legado.app.domain.gateway.BlobSource
 import kotlinx.coroutines.runBlocking
@@ -268,6 +271,74 @@ class OneDriveBlobStoreTest {
             assertEquals("epub-bytes", text)
             assertEquals(2, downloadCalls)
             assertEquals(listOf(1L), sleeps)
+        }
+    }
+
+    @Test
+    fun `missing location closes response body before throwing`() = runBlocking {
+        var bodyClosed = false
+        val bodySource = object : BlobSource {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = -1
+            override fun close() { bodyClosed = true }
+        }
+        val transport = object : HttpTransport {
+            override suspend fun request(
+                method: String,
+                url: String,
+                headers: Map<String, String>,
+                body: ByteArray?,
+            ): HttpTransportResponse = HttpTransportResponse(404, emptyMap(), bodySource)
+        }
+        val auth = OneDriveAuthClient(transport, authBaseUrl = "http://oauth.test")
+        val tokens = InMemoryOneDriveTokenStore().apply {
+            save(OneDriveToken("access-1", "refresh-1", System.currentTimeMillis() + 3_600_000))
+        }
+        val store = OneDriveBlobStore(
+            transport = transport,
+            auth = auth,
+            tokenStore = tokens,
+            clientId = "test-client",
+            graphBaseUrl = "http://graph.test",
+            driveRoot = "/me/drive/root",
+        )
+        try {
+            store.open("book.epub")
+            throw AssertionError("404 且无 Location 应抛出 OneDriveRemoteException")
+        } catch (e: OneDriveRemoteException) {
+            assertEquals(404, e.status)
+            assertTrue(e.message.orEmpty().contains("不存在"))
+        }
+        assertTrue("抛异常前必须关闭响应体", bodyClosed)
+    }
+
+    @Test
+    fun `list reports http status for non-200 html and malformed json`() = runBlocking {
+        OneDriveTestServer().use { server ->
+            server.handle("/v1.0/me/drive/root/children") { ex, _ ->
+                ex.respond(500, "<html><body>Server Error</body></html>")
+            }
+            server.start()
+            try {
+                store(server).list("")
+                throw AssertionError("500 应抛出 OneDriveRemoteException")
+            } catch (e: OneDriveRemoteException) {
+                assertEquals(500, e.status)
+                assertTrue("错误信息应保留 HTTP 状态码", e.message.orEmpty().contains("500"))
+                assertFalse("不应误报为 JSON 解析失败", e.message.orEmpty().contains("解析"))
+            }
+        }
+        OneDriveTestServer().use { server ->
+            server.handle("/v1.0/me/drive/root/children") { ex, _ ->
+                ex.respond(200, "<html>not json</html>")
+            }
+            server.start()
+            try {
+                store(server).list("")
+                throw AssertionError("非 JSON 200 响应应抛出 OneDriveRemoteException")
+            } catch (e: OneDriveRemoteException) {
+                assertEquals(200, e.status)
+                assertTrue("解析失败信息应包含 HTTP 状态码", e.message.orEmpty().contains("200"))
+            }
         }
     }
 }
