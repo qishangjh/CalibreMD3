@@ -23,6 +23,7 @@ import io.legado.app.domain.usecase.BookSearchControl
 import io.legado.app.domain.usecase.BookSearchRequest
 import io.legado.app.domain.usecase.SearchBooksUseCase
 import io.legado.app.domain.usecase.SearchRunEvent
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,6 +82,11 @@ class CalibreViewModel(
                 return@launch
             }
             syncSourceState()
+            // 来源列表变化（例如在「书库」Tab 新增来源后进入内嵌页）时同步 state.sources；
+            // 不在这里改 activeSourceId，避免抢在 SelectSource 之前把活动来源标成目标导致跳过刷新。
+            launch {
+                sources.sources.collect { configs -> updateSourceList(configs) }
+            }
             refresh()
         }
     }
@@ -176,7 +183,20 @@ class CalibreViewModel(
         loadJob?.cancel()
         cancelLoadMore()
         loadJob = viewModelScope.launch {
-            withContext(Dispatchers.IO) { sources.select(id) }
+            val selected = try {
+                withContext(Dispatchers.IO) { sources.select(id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateIfCurrent(gen) {
+                    it.copy(errorMessage = "切换书库失败：${e.localizedMessage ?: "未知错误"}")
+                }
+                return@launch
+            }
+            if (!selected) {
+                updateIfCurrent(gen) { it.copy(errorMessage = "切换书库失败：书库不存在") }
+                return@launch
+            }
             filter = defaultFilter()
             updateIfCurrent(gen) {
                 it.copy(
@@ -274,7 +294,16 @@ class CalibreViewModel(
     private fun removeSource(id: String) {
         viewModelScope.launch {
             val wasActive = sources.activeId.value == id
-            val removed = withContext(Dispatchers.IO) { sources.remove(id) }
+            val removed = try {
+                withContext(Dispatchers.IO) { sources.remove(id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "删除书库失败：${e.localizedMessage ?: "未知错误"}")
+                }
+                return@launch
+            }
             if (!removed) return@launch
             syncSourceState()
             if (wasActive) {
@@ -673,7 +702,11 @@ class CalibreViewModel(
             val result = withContext(Dispatchers.IO) { runtime.gateway.refresh() }
             if (result.updated) covers.clearMissing()
             val message = when {
-                result.error != null -> "使用上次同步的书库：${result.error}"
+                result.error != null -> if (result.usedCachedSnapshot) {
+                    "使用上次同步的书库：${result.error}"
+                } else {
+                    "同步失败：${result.error}"
+                }
                 result.updated -> "已同步 ${result.bookCount} 本书"
                 // 快照未变化时静默结束，不打断浏览
                 hasSnapshot -> null
@@ -844,20 +877,34 @@ class CalibreViewModel(
         }.getOrDefault(false)
         _uiState.update { state ->
             state.copy(
-                sources = list.map { config ->
-                    LibrarySourceUi(
-                        id = config.id,
-                        displayName = config.displayName,
-                        typeLabel = config.type.displayLabel(),
-                        isActive = config.id == activeId,
-                    )
-                }.toImmutableList(),
+                sources = list.toSourceUi(activeId),
                 activeSourceName = list.firstOrNull { it.id == activeId }?.displayName,
                 activeSourceId = activeId,
                 oneDriveAuthorized = authorized,
             )
         }
     }
+
+    /** 来源列表变化时只刷新列表投影，保留当前 activeSourceId（切换与刷新仍由 selectSource 驱动）。 */
+    private fun updateSourceList(list: List<LibrarySourceConfig>) {
+        _uiState.update { state ->
+            val activeId = state.activeSourceId
+            state.copy(
+                sources = list.toSourceUi(activeId),
+                activeSourceName = list.firstOrNull { it.id == activeId }?.displayName ?: state.activeSourceName,
+            )
+        }
+    }
+
+    private fun List<LibrarySourceConfig>.toSourceUi(activeId: String?): ImmutableList<LibrarySourceUi> =
+        map { config ->
+            LibrarySourceUi(
+                id = config.id,
+                displayName = config.displayName,
+                typeLabel = config.type.displayLabel(),
+                isActive = config.id == activeId,
+            )
+        }.toImmutableList()
 
     private fun updateIfCurrent(gen: Int, transform: (CalibreUiState) -> CalibreUiState) {
         if (gen == loadGeneration) _uiState.update(transform)
