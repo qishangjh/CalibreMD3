@@ -380,6 +380,92 @@ class OpdsLibraryGatewayTest {
     }
 
     @Test
+    fun `empty opds library refreshes successfully with zero books`() = runBlocking {
+        val nav = """<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:root</id>
+  <title>Empty Library</title>
+  <link rel="http://opds-spec.org/crawlable" type="application/atom+xml;profile=opds-catalog" href="/nav/otitle" title="By Title"/>
+</feed>"""
+        val empty = """<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:all</id>
+  <title>All Books</title>
+</feed>"""
+        withStaticServer(mapOf("/opds" to nav, "/nav/otitle" to empty)) { baseUrl ->
+            val gateway = OpdsLibraryGateway(OpdsClient(OkHttpTransport(), baseUrl, "", ""), "$baseUrl/opds")
+            val result = gateway.refresh()
+            assertNull("空书库不应报错", result.error)
+            assertTrue(result.updated)
+            assertEquals(0, result.bookCount)
+            assertFalse(result.usedCachedSnapshot)
+            assertTrue("空书库也应视为已就绪", gateway.isReady())
+            val page = gateway.books(LibFilter())
+            assertEquals(0, page.total)
+            assertTrue(page.books.isEmpty())
+            assertTrue(gateway.facets().authors.isEmpty())
+
+            val second = gateway.refresh()
+            assertNull(second.error)
+            assertFalse("空书库重复刷新不应标记为有更新", second.updated)
+            assertEquals(0, second.bookCount)
+        }
+    }
+
+    @Test
+    fun `crawl marks truncated when entries exceed max entries`() = runBlocking {
+        val feed = acquisitionFeedOf(3)
+        withStaticServer(mapOf("/all" to feed)) { baseUrl ->
+            val limited = OpdsLibraryGateway(
+                OpdsClient(OkHttpTransport(), baseUrl, "", ""),
+                "$baseUrl/all",
+                maxEntries = 2,
+            )
+            val truncated = limited.refresh()
+            assertNull(truncated.error)
+            assertTrue("超过条目上限应标记截断", truncated.truncated)
+            assertEquals(2, truncated.bookCount)
+            assertEquals(2, limited.books(LibFilter()).total)
+
+            val full = OpdsLibraryGateway(
+                OpdsClient(OkHttpTransport(), baseUrl, "", ""),
+                "$baseUrl/all",
+            )
+            val normal = full.refresh()
+            assertNull(normal.error)
+            assertFalse("未超过上限不应标记截断", normal.truncated)
+            assertEquals(3, normal.bookCount)
+        }
+    }
+
+    private fun acquisitionFeedOf(count: Int): String = buildString {
+        append("""<feed xmlns="http://www.w3.org/2005/Atom"><id>urn:all</id><title>All Books</title>""")
+        for (i in 1..count) {
+            append(
+                """<entry><title>Book $i</title><id>urn:book:$i</id>
+  <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/get/epub/$i"/></entry>""",
+            )
+        }
+        append("</feed>")
+    }
+
+    private suspend fun withStaticServer(routes: Map<String, String>, block: suspend (String) -> Unit) {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        routes.forEach { (path, body) ->
+            server.createContext(path) { exchange ->
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "application/atom+xml")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+        }
+        server.start()
+        try {
+            block("http://127.0.0.1:${server.address.port}")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `gateway keeps only whitelisted formats and retains books without formats`() = runBlocking {
         val feed = """<feed xmlns="http://www.w3.org/2005/Atom">
   <entry>

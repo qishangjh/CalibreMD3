@@ -34,11 +34,17 @@ class OpdsLibraryGateway(
         val hash: String,
     )
 
+    private data class CrawlResult(
+        val entries: List<OpdsEntry>,
+        val truncated: Boolean,
+    )
+
     @Volatile private var snapshot: Snapshot? = null
 
     override suspend fun refresh(): CalibreSyncResult {
         return try {
-            val entries = loadAllEntries()
+            val crawl = loadAllEntries()
+            val entries = crawl.entries
             val books = entries.map { toBook(it) }
             val hash = hashEntries(entries)
             val previous = snapshot
@@ -48,6 +54,7 @@ class OpdsLibraryGateway(
                 bookCount = books.size,
                 dbHash = hash,
                 usedCachedSnapshot = false,
+                truncated = crawl.truncated,
             )
         } catch (e: CancellationException) {
             throw e
@@ -118,17 +125,18 @@ class OpdsLibraryGateway(
 
     // ---- 抓取 ----
 
-    private suspend fun loadAllEntries(): List<OpdsEntry> {
+    private suspend fun loadAllEntries(): CrawlResult {
         val state = CrawlState(client, maxPages, maxEntries)
         val root = state.fetch(entryUrl) ?: throw LibrarySourceException("无法读取 OPDS 目录")
         if (root.entries.isNotEmpty()) {
             state.addAll(root)
             followNext(root, state, maxPages)
-            return state.books.values.toList()
+            return CrawlResult(state.books.values.toList(), state.truncated)
         }
 
         val navLinks = root.navLinks.distinctBy { it.href }.sortedByDescending { navPriority(it) }
-        if (navLinks.isEmpty()) throw LibrarySourceException("OPDS 目录为空或未找到书籍列表")
+        // 根 feed 可获取且解析成功、只是没有任何导航/书籍条目：视为空书库，交给上层得到 bookCount=0 的成功结果。
+        if (navLinks.isEmpty()) return CrawlResult(emptyList(), false)
 
         // 1) 优先“全部图书”入口（Calibre 的 By Title/By Newest、Calibre-Web 的 Alphabetical 等）
         for (nav in navLinks.filter { navPriority(it) >= STRONG_NAV }) {
@@ -136,7 +144,7 @@ class OpdsLibraryGateway(
             if (feed.entries.isNotEmpty()) {
                 state.addAll(feed)
                 followNext(feed, state, maxPages)
-                return state.books.values.toList()
+                return CrawlResult(state.books.values.toList(), state.truncated)
             }
             val subLinks = feed.navLinks.sortedByDescending { navPriority(it) }
                 .filter { navPriority(it) >= STRONG_NAV }
@@ -145,7 +153,7 @@ class OpdsLibraryGateway(
                 if (subFeed.entries.isNotEmpty()) {
                     state.addAll(subFeed)
                     followNext(subFeed, state, maxPages)
-                    return state.books.values.toList()
+                    return CrawlResult(state.books.values.toList(), state.truncated)
                 }
             }
         }
@@ -165,8 +173,8 @@ class OpdsLibraryGateway(
                 feed.navLinks.forEach { queue.add(it to depth + 1) }
             }
         }
-        if (state.books.isEmpty()) throw LibrarySourceException("OPDS 目录中未找到可下载的书籍")
-        return state.books.values.toList()
+        // 导航解析正常但所有书籍 feed 都为空：空书库也是合法结果（不当作同步错误）。
+        return CrawlResult(state.books.values.toList(), state.truncated)
     }
 
     private suspend fun fetchNav(state: CrawlState, href: String): OpdsFeed? {
@@ -197,6 +205,8 @@ class OpdsLibraryGateway(
         val books = LinkedHashMap<String, OpdsEntry>()
         var pages = 0
             private set
+        var truncated = false
+            private set
 
         suspend fun fetch(url: String): OpdsFeed? {
             if (!visited.add(url)) return null
@@ -207,7 +217,10 @@ class OpdsLibraryGateway(
 
         fun addAll(feed: OpdsFeed) {
             for (entry in feed.entries) {
-                if (books.size >= maxEntries) break
+                if (books.size >= maxEntries) {
+                    truncated = true
+                    break
+                }
                 if (!books.containsKey(entry.rawId)) books[entry.rawId] = entry
             }
         }
