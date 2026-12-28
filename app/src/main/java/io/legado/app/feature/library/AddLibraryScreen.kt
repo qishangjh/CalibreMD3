@@ -78,6 +78,7 @@ fun AddLibraryScreen(
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 FlowTopBar(
                     title = pageTitle(state.page),
+                    isRoot = state.page == AddLibraryPage.PICKER,
                     onBack = {
                         if (state.page == AddLibraryPage.PICKER) {
                             viewModel.onIntent(LibraryAddIntent.Reset)
@@ -110,14 +111,14 @@ private fun pageTitle(page: AddLibraryPage): String = when (page) {
 }
 
 @Composable
-private fun FlowTopBar(title: String, onBack: () -> Unit) {
+private fun FlowTopBar(title: String, isRoot: Boolean, onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onBack) { Text(if (title == "添加书库") "关闭" else "返回") }
+        TextButton(onClick = onBack) { Text(if (isRoot) "关闭" else "返回") }
         Spacer(Modifier.width(4.dp))
         Text(
             text = title,
@@ -537,8 +538,8 @@ private fun FolderBrowser(state: LibraryAddUiState, viewModel: LibraryAddViewMod
         ) {
             Button(
                 onClick = { viewModel.onIntent(LibraryAddIntent.ConfirmFolder) },
-                enabled = state.libraryFound,
-            ) { Text("连接") }
+                enabled = state.libraryFound && !state.busy,
+            ) { Text(if (state.busy) "连接中…" else "连接") }
         }
     }
 }

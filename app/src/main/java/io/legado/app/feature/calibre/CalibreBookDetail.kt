@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -102,6 +103,11 @@ fun CalibreBookDetailScreen(
 
     val selectedInShelf = shelfFormats.any { it.format.equals(selectedFormat, ignoreCase = true) }
     val anyInShelf = shelfFormats.isNotEmpty()
+
+    // 移除最后一个“已在书架”的格式后，自动关闭书架弹层，避免停留在空列表
+    LaunchedEffect(shelfFormats.isEmpty()) {
+        if (shelfFormats.isEmpty()) showShelfSheet = false
+    }
 
     Dialog(
         onDismissRequest = onBack,
@@ -233,6 +239,7 @@ fun CalibreBookDetailScreen(
                                 icon = Icons.Default.BookmarkAdd,
                                 label = if (anyInShelf) "已在书架" else "加入书架",
                                 modifier = Modifier.weight(1f),
+                                enabled = anyInShelf || selectedFormat != null,
                                 onClick = {
                                     if (anyInShelf) showShelfSheet = true else onAddToShelf(selectedFormat)
                                 },
@@ -482,6 +489,14 @@ fun CalibreBookDetailScreen(
                                     modifier = Modifier.padding(bottom = 6.dp),
                                 )
                             }
+                            if (selectedFormat == null) {
+                                Text(
+                                    text = "无可用格式",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
                             Button(
                                 onClick = {
                                     if (selectedInShelf) onOpenShelf(selectedFormat) else onDownloadAndRead()
@@ -501,6 +516,7 @@ fun CalibreBookDetailScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 val label = when {
+                                    selectedFormat == null -> "无可用格式"
                                     loading -> "下载中…"
                                     selectedInShelf -> "继续阅读"
                                     else -> "下载并阅读"
@@ -732,6 +748,7 @@ private fun QuickAction(
     label: String,
     modifier: Modifier = Modifier,
     caption: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -739,15 +756,20 @@ private fun QuickAction(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp))
+            val contentColor = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            }
+            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = contentColor)
             Spacer(Modifier.height(4.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, color = contentColor)
             if (!caption.isNullOrBlank()) {
                 Text(
                     caption,

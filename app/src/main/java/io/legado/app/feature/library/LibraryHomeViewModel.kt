@@ -9,8 +9,11 @@ import io.legado.app.domain.model.LibrarySourceType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +29,10 @@ class LibraryHomeViewModel(
 
     private val _uiState = MutableStateFlow(LibraryHomeUiState())
     val uiState: StateFlow<LibraryHomeUiState> = _uiState.asStateFlow()
+
+    /** 一次性提示（如删除书库失败），由 Route 用 Toast 展示。 */
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var storedSelection: String? = null
     private var restored = false
@@ -78,7 +85,10 @@ class LibraryHomeViewModel(
     private fun remove(id: String) {
         if (id == LIBRARY_BUILTIN_EXPLORE) return
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { sources.remove(id) } }
+            val error = runCatching { withContext(Dispatchers.IO) { sources.remove(id) } }.exceptionOrNull()
+            if (error != null) {
+                _messages.tryEmit("删除书库失败：${error.localizedMessage ?: "未知错误"}")
+            }
         }
     }
 

@@ -621,6 +621,8 @@ class CalibreViewModel(
                         scope = BookSearchScope(""),
                         matchMode = MatchMode.DEFAULT,
                         concurrency = 6,
+                        // 换源只搜网络书源，排除内置 Calibre 书库来源，避免每次换源都触发全量书库搜索
+                        excludeCalibre = true,
                     )
                     searchBooks.execute(request, BookSearchControl()).collect { event ->
                         if (event is SearchRunEvent.Progress) {
@@ -707,7 +709,11 @@ class CalibreViewModel(
                 } else {
                     "同步失败：${result.error}"
                 }
-                result.updated -> "已同步 ${result.bookCount} 本书"
+                result.updated -> if (result.truncated) {
+                    "已同步 ${result.bookCount} 本书（目录超过上限，结果可能不完整）"
+                } else {
+                    "已同步 ${result.bookCount} 本书"
+                }
                 // 快照未变化时静默结束，不打断浏览
                 hasSnapshot -> null
                 else -> "书库已是最新"
