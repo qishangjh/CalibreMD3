@@ -8,6 +8,7 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import io.legado.app.constant.AppLog
 import io.legado.app.data.appDb
 import io.legado.app.help.glide.progress.ProgressUrlTag
 import io.legado.app.utils.ImageUtils
@@ -23,6 +24,10 @@ import okio.Buffer
 import splitties.init.appCtx
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+
+/** 响应前缀十六进制，用于诊断非图片/错误页响应（最多 12 字节） */
+private fun hexHead(bytes: ByteArray, n: Int = 12): String =
+    bytes.take(n).joinToString(" ") { "%02x".format(it) }
 
 class CoverFetcher(
     private val url: String,
@@ -107,6 +112,8 @@ class CoverFetcher(
         var rawBytes: ByteArray? = null
         var cachedDecodedBytes: ByteArray? = null
         var fromCache = false
+        var httpContentType: String? = null
+        AppLog.putDebug("封面开始 url=$url manga=$isManga source=${source?.getTag()} bookUrl=$bookUrl")
         try {
             withContext(Dispatchers.IO) {
                 val cacheRequest = Request.Builder()
@@ -127,6 +134,11 @@ class CoverFetcher(
                         cachedDecodedBytes = decoded
                         rawBytes = bytes
                         fromCache = true
+                    } else {
+                        AppLog.put(
+                            "封面缓存无效已丢弃 url=$url source=${source?.getTag()} " +
+                                "len=${bytes.size} decoded=${decoded?.size} head=${hexHead(decoded ?: bytes)}"
+                        )
                     }
                 } else {
                     cacheResponse.close()
@@ -146,6 +158,7 @@ class CoverFetcher(
             }
 
             if (isFailed(url)) {
+                AppLog.put("封面冷却中跳过 url=$url source=${source?.getTag()}")
                 throw IOException("URL previously failed, skipping: $url")
             }
 
@@ -166,9 +179,14 @@ class CoverFetcher(
                     val networkResponse = callFactory.newCall(networkRequest).execute()
                     val body = networkResponse.body
                     if (!networkResponse.isSuccessful) {
+                        AppLog.put(
+                            "封面HTTP失败 url=$url source=${source?.getTag()} " +
+                                "code=${networkResponse.code} ct=${networkResponse.header("Content-Type")}"
+                        )
                         body.close()
                         throw IOException("HTTP ${networkResponse.code}")
                     }
+                    httpContentType = networkResponse.header("Content-Type")
                     if (canStream) {
                         streamedSource = ImageSource(
                             source = body.source(),
@@ -182,6 +200,7 @@ class CoverFetcher(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLog.put("封面请求失败 url=$url source=${source?.getTag()}: ${e.message}")
                 markFailed(url)
                 // 网络彻底失败（断网/源挂）时回退到本书别名缓存：
                 // 只要这本书曾经成功加载过封面，弱网/断网下仍显示上次缓存的封面，而不是灰图。
@@ -206,13 +225,23 @@ class CoverFetcher(
             val fetchedBytes = rawBytes ?: throw IOException("封面数据为空: $url")
             withContext(Dispatchers.IO) {
                 decodeCoverBytes(url, fetchedBytes, isManga, source, mangaBook)
-            } ?: throw IOException("图片解密失败")
+            } ?: run {
+                AppLog.put(
+                    "封面解密失败 url=$url source=${source?.getTag()} " +
+                        "ct=$httpContentType len=${fetchedBytes.size} head=${hexHead(fetchedBytes)}"
+                )
+                throw IOException("图片解密失败")
+            }
         }
 
         // 防盗链页面/JSON 错误页可能以 200 返回，不能当成封面写入持久缓存，
         // 否则书架与详情页会永久命中同一份坏文件（即使之后书源恢复也只显示灰图）。
         // 与网络失败路径一致：进入 5 分钟冷却，并回退到本书上次成功缓存的封面。
         if (!isLikelyCoverImage(decodedBytes)) {
+            AppLog.put(
+                "封面非图片 url=$url source=${source?.getTag()} ct=$httpContentType " +
+                    "len=${decodedBytes.size} head=${hexHead(decodedBytes)}"
+            )
             val invalid = IOException("封面响应不是有效图片: $url")
             markFailed(url)
             fallbackCachedCover(bookUrl, isManga, options)?.let { return it }
