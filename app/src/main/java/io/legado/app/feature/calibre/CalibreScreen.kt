@@ -124,6 +124,11 @@ fun CalibreRoute(
     var sheetPage by remember { mutableStateOf(SourceSheetPage.LIST) }
     var removeTarget by remember { mutableStateOf<LibrarySourceUi?>(null) }
 
+    // 切换添加表单页时统一清空上一页遗留的错误/提示，避免错误文案残留到下一页
+    LaunchedEffect(sheetPage) {
+        viewModel.onIntent(CalibreIntent.DismissMessage)
+    }
+
     LaunchedEffect(Unit) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -345,7 +350,8 @@ fun CalibreRoute(
                         if (!state.loading && state.books.isEmpty()) {
                             item {
                                 CalibreEmptyContent(
-                                    viewModel = viewModel,
+                                    state = state,
+                                    onRefresh = { viewModel.onIntent(CalibreIntent.Refresh) },
                                     onSwitchSource = {
                                         sheetPage = SourceSheetPage.LIST
                                         showSourceSheet = true
@@ -390,7 +396,8 @@ fun CalibreRoute(
                         if (!state.loading && state.books.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 CalibreEmptyContent(
-                                    viewModel = viewModel,
+                                    state = state,
+                                    onRefresh = { viewModel.onIntent(CalibreIntent.Refresh) },
                                     onSwitchSource = {
                                         sheetPage = SourceSheetPage.LIST
                                         showSourceSheet = true
@@ -636,7 +643,12 @@ fun CalibreRoute(
         AlertDialog(
             onDismissRequest = { removeTarget = null },
             title = { Text("删除书库") },
-            text = { Text("将从列表移除「${target.displayName}」，不会删除远端文件。") },
+            text = {
+                Text(
+                    "将从列表移除「${target.displayName}」，并清理该来源的本地缓存与书架关联；" +
+                        "已导入本地书架的书籍会保留。不会删除云端文件。",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.onIntent(CalibreIntent.RemoveSource(target.id))
@@ -776,6 +788,11 @@ private fun WebDavFormPage(
     var rootPath by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    // 提交失败（出现错误文案）后恢复可点击，避免一直卡在“保存中…”
+    LaunchedEffect(errorMessage) {
+        if (!errorMessage.isNullOrBlank()) saving = false
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -831,8 +848,14 @@ private fun WebDavFormPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onBack) { Text("取消") }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { onSubmit(name, baseUrl, rootPath, username, password) }) {
-                Text("保存并同步")
+            Button(
+                onClick = {
+                    saving = true
+                    onSubmit(name, baseUrl, rootPath, username, password)
+                },
+                enabled = !saving,
+            ) {
+                Text(if (saving) "保存中…" else "保存并同步")
             }
         }
     }
@@ -852,6 +875,10 @@ private fun CatalogFormPage(
     var baseUrl by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(errorMessage) {
+        if (!errorMessage.isNullOrBlank()) saving = false
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -905,8 +932,14 @@ private fun CatalogFormPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onBack) { Text("取消") }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { onSubmit(name, baseUrl, username, password) }) {
-                Text("保存并同步")
+            Button(
+                onClick = {
+                    saving = true
+                    onSubmit(name, baseUrl, username, password)
+                },
+                enabled = !saving,
+            ) {
+                Text(if (saving) "保存中…" else "保存并同步")
             }
         }
     }
@@ -921,6 +954,10 @@ private fun OneDriveFormPage(
     var name by rememberSaveable { mutableStateOf("OneDrive 书库") }
     var rootPath by rememberSaveable { mutableStateOf("") }
     var sharedFolderId by rememberSaveable { mutableStateOf("") }
+    var saving by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(errorMessage) {
+        if (!errorMessage.isNullOrBlank()) saving = false
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -958,8 +995,14 @@ private fun OneDriveFormPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onBack) { Text("取消") }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { onSubmit(name, rootPath, sharedFolderId) }) {
-                Text("保存并同步")
+            Button(
+                onClick = {
+                    saving = true
+                    onSubmit(name, rootPath, sharedFolderId)
+                },
+                enabled = !saving,
+            ) {
+                Text(if (saving) "保存中…" else "保存并同步")
             }
         }
     }
@@ -1104,15 +1147,82 @@ private fun SortMenu(sort: LibSort, descending: Boolean, onSelect: (LibSort, Boo
 }
 
 @Composable
-private fun CalibreEmptyContent(viewModel: CalibreViewModel, onSwitchSource: () -> Unit) {
+private fun CalibreEmptyContent(
+    state: CalibreUiState,
+    onRefresh: () -> Unit,
+    onSwitchSource: () -> Unit,
+) {
+    val hasSources = state.sources.isNotEmpty()
+    val hasActiveSource = state.activeSourceId != null
+    val hasFilter = state.query.isNotBlank() || state.selAuthor != null || state.selSeries != null ||
+        state.selTag != null || state.selFormat != null
     Column(
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("暂无书籍")
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = { viewModel.onIntent(CalibreIntent.Refresh) }) { Text("刷新书库") }
-        TextButton(onClick = onSwitchSource) { Text("切换或添加书库") }
+        when {
+            // 1) 没有任何来源：引导添加书库
+            !hasSources -> {
+                Text("还没有添加书库")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "添加 OneDrive、WebDAV、Calibre 服务器或 OPDS 书库后即可浏览",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onSwitchSource) { Text("添加书库") }
+            }
+            // 2) 有来源但没有活动来源/尚未加载：引导选择来源或重试
+            !hasActiveSource -> {
+                Text("尚未选择书库")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "请选择或添加一个书库",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onSwitchSource) { Text("切换或添加书库") }
+            }
+            // 3) 加载失败：展示错误并可重试
+            !state.errorMessage.isNullOrBlank() -> {
+                Text("加载书库失败")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    state.errorMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onRefresh) { Text("重试") }
+                TextButton(onClick = onSwitchSource) { Text("切换或添加书库") }
+            }
+            // 4) 加载成功但无结果：区分筛选无匹配与空书库
+            hasFilter -> {
+                Text("没有符合条件的书籍")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "试试调整搜索关键字或筛选条件",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onRefresh) { Text("刷新书库") }
+            }
+            else -> {
+                Text("这个书库还没有书籍")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "确认书库里有 metadata.db 与书籍文件后重试",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onRefresh) { Text("刷新书库") }
+                TextButton(onClick = onSwitchSource) { Text("切换或添加书库") }
+            }
+        }
     }
 }
 
