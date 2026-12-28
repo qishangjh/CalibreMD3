@@ -220,11 +220,13 @@ class OpdsLibraryGatewayTest {
                 // expected
             }
             val badGateway = OpdsLibraryGateway(bad, server.baseUrl + "/opds")
-            val badResult = badGateway.refresh()
-            assertNotNull(badResult.error)
-            assertTrue(badResult.error!!.contains("认证失败"))
-            assertEquals(0, badResult.bookCount)
-            assertFalse(badResult.usedCachedSnapshot)
+            try {
+                badGateway.refresh()
+                fail("认证失败应向上抛出 SourceAuthRequiredException")
+            } catch (expected: SourceAuthRequiredException) {
+                assertTrue(expected.message.orEmpty().contains("认证失败"))
+            }
+            assertEquals(0, badGateway.books(LibFilter()).total)
         } finally {
             server.close()
         }
@@ -347,6 +349,31 @@ class OpdsLibraryGatewayTest {
             val expected = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
             assertArrayEquals(expected, gateway.cover(santi.id))
             assertNull(gateway.cover(-1))
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `refresh propagates auth failures but keeps server errors as sync error`() = runBlocking {
+        val server = OpdsTestServer(authMode = OpdsAuthMode.BASIC).also { it.start() }
+        try {
+            val bad = client(server, password = "wrong")
+            val gateway = OpdsLibraryGateway(bad, server.baseUrl + "/opds")
+            try {
+                gateway.refresh()
+                fail("BASIC 401 应抛出 SourceAuthRequiredException")
+            } catch (expected: SourceAuthRequiredException) {
+                assertTrue(expected.message.orEmpty().contains("认证失败"))
+            }
+
+            val good = OpdsLibraryGateway(client(server), server.baseUrl + "/opds")
+            server.feedFailureStatus = 500
+            val failed = good.refresh()
+            assertNotNull("普通 500 仍应转为 CalibreSyncResult.error", failed.error)
+            assertFalse(failed.updated)
+            assertFalse(failed.usedCachedSnapshot)
+            assertEquals(0, failed.bookCount)
         } finally {
             server.close()
         }

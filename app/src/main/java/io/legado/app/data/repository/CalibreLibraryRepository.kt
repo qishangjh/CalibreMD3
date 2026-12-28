@@ -2,6 +2,8 @@ package io.legado.app.data.repository
 
 import io.legado.app.data.source.calibre.CalibreMetadataReader
 import io.legado.app.data.source.calibre.CalibreQueryRunner
+import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
+import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.data.source.calibre.isNotFound
 import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
@@ -188,6 +190,14 @@ class CalibreLibraryRepository(
             }
             return commitSnapshot(targetDir, snapshotFile, tempFile, hash, fingerprint, newReader, count)
         } catch (e: CancellationException) {
+            tempFile.delete()
+            partFile.delete()
+            throw e
+        } catch (e: OneDriveAuthRequiredException) {
+            tempFile.delete()
+            partFile.delete()
+            throw e
+        } catch (e: SourceAuthRequiredException) {
             tempFile.delete()
             partFile.delete()
             throw e

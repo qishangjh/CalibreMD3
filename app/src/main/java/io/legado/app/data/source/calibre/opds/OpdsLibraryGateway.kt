@@ -1,6 +1,8 @@
 package io.legado.app.data.source.calibre.opds
 
 import io.legado.app.data.source.calibre.LibrarySourceException
+import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
+import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.data.source.calibre.isNotFound
 import io.legado.app.domain.gateway.CalibreLibraryGateway
 import io.legado.app.domain.model.CalibreBook
@@ -48,6 +50,10 @@ class OpdsLibraryGateway(
                 usedCachedSnapshot = false,
             )
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: SourceAuthRequiredException) {
+            throw e
+        } catch (e: OneDriveAuthRequiredException) {
             throw e
         } catch (t: Throwable) {
             val current = snapshot

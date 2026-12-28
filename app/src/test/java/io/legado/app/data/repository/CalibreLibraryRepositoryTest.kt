@@ -4,6 +4,8 @@ import io.legado.app.data.source.calibre.CalibreQueryRunner
 import io.legado.app.data.source.calibre.CalibreResultSet
 import io.legado.app.data.source.calibre.FixtureBlobStore
 import io.legado.app.data.source.calibre.JdbcCalibreQueryRunner
+import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
+import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.data.source.calibre.WebDavRemoteException
 import io.legado.app.data.source.calibre.testResource
 import io.legado.app.domain.gateway.BlobSource
@@ -721,6 +723,59 @@ class CalibreLibraryRepositoryTest {
             assertEquals("精简库之书", repo.findBook(11)?.title)
         } finally {
             gate.release.countDown()
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh propagates OneDrive auth exception instead of returning error result`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource =
+                throw OneDriveAuthRequiredException("OneDrive 授权失效: HTTP 401")
+        }
+        val repo = createRepository(blobs)
+        try {
+            try {
+                repo.refresh()
+                fail("OneDriveAuthRequiredException 应向上抛出")
+            } catch (e: OneDriveAuthRequiredException) {
+                assertTrue(e.message!!.contains("401"))
+            }
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh propagates source auth exception instead of returning error result`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource =
+                throw SourceAuthRequiredException("OPDS 认证失败，请检查账号和密码")
+        }
+        val repo = createRepository(blobs)
+        try {
+            try {
+                repo.refresh()
+                fail("SourceAuthRequiredException 应向上抛出")
+            } catch (e: SourceAuthRequiredException) {
+                assertTrue(e.message!!.contains("认证失败"))
+            }
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh still converts ordinary failures into sync error result`() = runBlocking {
+        val repo = createRepository(FixtureBlobStore(sampleRoot, fail = true))
+        try {
+            val result = repo.refresh()
+            assertFalse(result.updated)
+            assertNotNull(result.error)
+            assertTrue(result.error!!.contains("模拟网络中断"))
+        } finally {
             repo.close()
         }
     }
