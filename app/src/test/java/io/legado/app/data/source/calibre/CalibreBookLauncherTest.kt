@@ -2,8 +2,11 @@ package io.legado.app.data.source.calibre
 
 import io.legado.app.domain.gateway.BlobSource
 import io.legado.app.domain.gateway.BlobStore
+import io.legado.app.domain.model.CalibreBook
+import io.legado.app.domain.model.CalibreFormat
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -107,5 +110,89 @@ class CalibreBookLauncherTest {
         assertTrue(imported[0].endsWith("三体.mobi"))
         assertTrue(imported[1].endsWith("三体.pdf"))
         assertTrue(imported[2].endsWith("三体.epub"))
+    }
+
+    private fun customBook(id: Long, formats: List<CalibreFormat>) = CalibreBook(
+        id = id,
+        title = "测试书",
+        authors = listOf("作者"),
+        authorSort = "作者",
+        series = null,
+        seriesIndex = 0.0,
+        tags = emptyList(),
+        publisher = null,
+        languages = emptyList(),
+        rating = 0,
+        intro = "",
+        formats = formats,
+        hasCover = false,
+        coverPath = null,
+        path = "Author/Test",
+        timestamp = "",
+    )
+
+    @Test
+    fun `rejects unsafe format token without creating files outside book cache`() = runBlocking {
+        val cacheDir = temp.newFolder()
+        var openCount = 0
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource {
+                openCount++
+                return base.open(path, range)
+            }
+        }
+        val launcher = CalibreBookLauncher(
+            blobs,
+            cacheDir.absolutePath,
+            CalibreBookImporter { path -> path },
+        )
+        val malicious = customBook(
+            1,
+            listOf(
+                CalibreFormat(
+                    format = "/../../../escape",
+                    name = "book",
+                    size = 10,
+                    relativePath = "book.epub",
+                ),
+            ),
+        )
+        try {
+            launcher.prepare(malicious, preferredFormat = "/../../../escape")
+            fail("非法格式应被拒绝")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("非法格式"))
+        }
+        assertEquals("非法格式不应触发下载", 0, openCount)
+        assertFalse(File(cacheDir, "calibre/books/1").exists())
+        assertFalse(File(cacheDir.parentFile, "escape.part").exists())
+        assertFalse(File(cacheDir.parentFile, "escape").exists())
+    }
+
+    @Test
+    fun `downloads and imports valid format token`() = runBlocking {
+        var imported = ""
+        val cacheDir = temp.newFolder()
+        val launcher = CalibreBookLauncher(
+            FixtureBlobStore(sampleRoot),
+            cacheDir.absolutePath,
+            CalibreBookImporter { imported = it; it },
+        )
+        val book = customBook(
+            1,
+            listOf(
+                CalibreFormat(
+                    format = "EPUB",
+                    name = "三体",
+                    size = 12_345_678L,
+                    relativePath = "Liu Cixin/Three Body (1)/三体.epub",
+                ),
+            ),
+        )
+        val result = launcher.prepare(book)
+        assertEquals(imported, result)
+        assertTrue(File(result).isFile)
+        assertTrue(result.endsWith("calibre/books/1/三体.epub"))
     }
 }

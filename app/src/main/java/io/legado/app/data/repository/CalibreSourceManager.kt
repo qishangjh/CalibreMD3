@@ -40,21 +40,39 @@ class CalibreSourceManager(
     /**
      * 在指定来源上执行一段工作：当前活动来源复用已建好的运行时，其他来源临时创建、用完即关。
      * 不改变当前选中项，供搜索与换源这类需要跨书库查询的场景使用。
+     *
+     * 在互斥锁内一次性解析出与 sourceId 对应的运行时并持有租约，整个 block 期间不会被
+     * 切来源关闭；活动运行时被 select() 退役时也会等租约释放后再真正关闭。
      */
     suspend fun <T> withRuntime(sourceId: String, block: suspend (LibrarySourceRuntime) -> T): T? {
-        if (sourceId == _activeId.value) {
-            val runtime = activeRuntime() ?: return null
-            return block(runtime)
-        }
-        val config = mutex.withLock {
+        var temporary = false
+        val runtime = mutex.withLock {
             initLocked()
-            _sources.value.firstOrNull { it.id == sourceId }
+            val config = _sources.value.firstOrNull { it.id == sourceId } ?: return@withLock null
+            if (_activeId.value == sourceId) {
+                val active = ensureActiveRuntimeLocked(config)
+                if (active.tryAcquire()) {
+                    active
+                } else {
+                    // 运行时已被外部关闭：重建后再持有租约
+                    invalidateRuntimeLocked()
+                    val recreated = ensureActiveRuntimeLocked(config)
+                    recreated.tryAcquire()
+                    recreated
+                }
+            } else {
+                temporary = true
+                factory.create(config)
+            }
         } ?: return null
-        val runtime = factory.create(config)
         return try {
             block(runtime)
         } finally {
-            runCatching { runtime.close() }
+            if (temporary) {
+                runCatching { runtime.close() }
+            } else {
+                runtime.release()
+            }
         }
     }
 
@@ -63,14 +81,18 @@ class CalibreSourceManager(
         initLocked()
         val id = _activeId.value ?: return@withLock null
         val config = _sources.value.firstOrNull { it.id == id } ?: return@withLock null
-        if (runtime != null && runtimeSourceId == id) return@withLock runtime
-        runtime?.close()
-        runtime = null
-        runtimeSourceId = null
+        ensureActiveRuntimeLocked(config)
+    }
+
+    /** 调用方需持有 mutex；同一来源复用现有运行时，否则关闭旧运行时并重建。 */
+    private suspend fun ensureActiveRuntimeLocked(config: LibrarySourceConfig): LibrarySourceRuntime {
+        val existing = runtime
+        if (existing != null && runtimeSourceId == config.id) return existing
+        invalidateRuntimeLocked()
         val created = factory.create(config)
         runtime = created
-        runtimeSourceId = id
-        created
+        runtimeSourceId = config.id
+        return created
     }
 
     suspend fun select(id: String): Boolean = mutex.withLock {

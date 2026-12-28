@@ -137,24 +137,29 @@ fun CalibreRoute(
         }
     }
 
-    // 嵌入「书库」Tab 时，切换子书库后让 ViewModel 跟随到对应来源。
-    LaunchedEffect(embedded, requestedSourceId, state.sources) {
-        if (embedded && requestedSourceId != null) {
-            val active = state.sources.firstOrNull { it.isActive }?.id
-            if (active != null && active != requestedSourceId) {
-                viewModel.onIntent(CalibreIntent.SelectSource(requestedSourceId))
-            }
+    // 指定来源与当前活动来源不一致时（书库 Tab 切换子书库、或全局搜索命中非当前书库），
+    // 等来源列表就绪后切换过去；目标来源不存在时不重复发送 SelectSource。
+    LaunchedEffect(embedded, requestedSourceId, state.sources, state.activeSourceId) {
+        val target = requestedSourceId ?: return@LaunchedEffect
+        if (state.sources.isEmpty()) return@LaunchedEffect
+        if (state.sources.none { it.id == target }) return@LaunchedEffect
+        val active = state.activeSourceId ?: state.sources.firstOrNull { it.isActive }?.id
+        if (active != target) {
+            viewModel.onIntent(CalibreIntent.SelectSource(target))
         }
     }
 
-    // 来自搜索结果：等来源就绪后按 id 打开详情；只触发一次。
+    // 来自搜索结果：等目标来源就绪并切换完成后再按 id 打开详情；只触发一次。
     var autoOpened by rememberSaveable(autoOpenBookId) { mutableStateOf(false) }
-    LaunchedEffect(autoOpenBookId, state.sources, state.activeSourceId) {
+    LaunchedEffect(autoOpenBookId, requestedSourceId, state.sources, state.activeSourceId) {
         val bookId = autoOpenBookId ?: return@LaunchedEffect
         if (autoOpened) return@LaunchedEffect
         val targetSource = requestedSourceId
-        val active = state.activeSourceId
-        if (targetSource != null && active != targetSource) return@LaunchedEffect
+        if (targetSource != null) {
+            if (state.sources.isEmpty()) return@LaunchedEffect
+            if (state.sources.none { it.id == targetSource }) return@LaunchedEffect
+            if (state.activeSourceId != targetSource) return@LaunchedEffect
+        }
         autoOpened = true
         viewModel.onIntent(CalibreIntent.OpenBookById(bookId))
     }

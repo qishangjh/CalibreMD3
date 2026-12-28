@@ -225,4 +225,49 @@ class OneDriveBlobStoreTest {
             store(server).putBytes("bookProgress/test.json", """{"syncTime":123}""".toByteArray())
         }
     }
+
+    @Test
+    fun `presigned 401 retries once with second-based delay and throws auth error`() = runBlocking {
+        OneDriveTestServer().use { server ->
+            var downloadCalls = 0
+            server.handle("/v1.0/me/drive/root:/book.epub:/content") { ex, _ ->
+                ex.respond(302, "", mapOf("Location" to "${server.baseUrl}/download/presigned"))
+            }
+            server.handle("/download/presigned") { ex, _ ->
+                downloadCalls++
+                ex.respond(401, "expired")
+            }
+            server.start()
+            val sleeps = mutableListOf<Long>()
+            try {
+                store(server, sleeps = sleeps).open("book.epub")
+                throw AssertionError("连续 401 应抛出 OneDriveAuthRequiredException")
+            } catch (e: OneDriveAuthRequiredException) {
+                assertTrue(e.message!!.contains("预签名下载地址失效"))
+            }
+            assertEquals("401/403 最多重试一次", 2, downloadCalls)
+            assertEquals("重试等待应为秒级且最后一次失败不再等待", listOf(1L), sleeps)
+        }
+    }
+
+    @Test
+    fun `presigned 401 then success sleeps once and returns content`() = runBlocking {
+        OneDriveTestServer().use { server ->
+            var downloadCalls = 0
+            server.handle("/v1.0/me/drive/root:/book.epub:/content") { ex, _ ->
+                ex.respond(302, "", mapOf("Location" to "${server.baseUrl}/download/presigned"))
+            }
+            server.handle("/download/presigned") { ex, _ ->
+                downloadCalls++
+                if (downloadCalls == 1) ex.respond(401, "expired")
+                else ex.respondBytes(200, "epub-bytes".toByteArray())
+            }
+            server.start()
+            val sleeps = mutableListOf<Long>()
+            val text = store(server, sleeps = sleeps).open("book.epub").readText()
+            assertEquals("epub-bytes", text)
+            assertEquals(2, downloadCalls)
+            assertEquals(listOf(1L), sleeps)
+        }
+    }
 }

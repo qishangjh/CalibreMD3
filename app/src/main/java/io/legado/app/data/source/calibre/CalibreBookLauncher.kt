@@ -25,8 +25,17 @@ class CalibreBookLauncher(
     suspend fun prepare(book: CalibreBook, preferredFormat: String? = null): String {
         val format = selectFormat(book.formats, preferredFormat)
             ?: throw IllegalStateException("《${book.title}》没有支持的阅读格式")
+        val token = format.format.trim()
+        if (!isValidFormatToken(token)) {
+            throw IllegalArgumentException("非法格式: ${format.format}")
+        }
+        val extension = token.lowercase()
         val safeName = sanitizeSegment(format.name).ifEmpty { "book" }
-        val target = File(cacheDir, "calibre/books/${book.id}/$safeName.${format.format.lowercase()}")
+        val booksDir = File(cacheDir, "calibre/books/${book.id}").canonicalFile
+        val target = File(booksDir, "$safeName.$extension").canonicalFile
+        if (!target.path.startsWith(booksDir.path + File.separator)) {
+            throw IllegalArgumentException("非法格式: ${format.format}")
+        }
         if (!target.isFile || target.length() == 0L) {
             download(format.relativePath, target)
         }

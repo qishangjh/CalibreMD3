@@ -17,6 +17,10 @@ private val KNOWN_TABLES = listOf(
 private val HTML_TAG = Regex("<[^>]*>")
 private val HTML_BREAK = Regex("(?i)</?(p|div|br|li|tr)\\s*/?>")
 private val WHITESPACE = Regex("\\s+")
+/** 合法格式 token：字母数字下划线，1~16 位（兼容 ORIGINAL_EPUB / ORIGINAL_AZW3 等）。 */
+private val FORMAT_TOKEN = Regex("^[A-Za-z0-9_]{1,16}$")
+
+internal fun isValidFormatToken(format: String): Boolean = FORMAT_TOKEN.matches(format)
 
 /**
  * 只读 Calibre metadata.db 解析器。
@@ -112,7 +116,10 @@ class CalibreMetadataReader(
                     "SELECT DISTINCT p.name FROM books_publishers_link l JOIN publishers p ON p.id = l.publisher ORDER BY p.name"
                 },
             ),
-            formats = distinctValues(listOf("data"), "format", "SELECT DISTINCT UPPER(format) FROM data WHERE format <> '' ORDER BY format"),
+            formats = distinctValues(listOf("data"), "format", "SELECT DISTINCT UPPER(format) FROM data WHERE format <> '' ORDER BY format")
+                .map { it.trim().uppercase() }
+                .filter(::isValidFormatToken)
+                .distinct(),
             languages = distinctValues(listOf("languages", "books_languages_link"), "lang_code", "SELECT DISTINCT lg.lang_code FROM books_languages_link l JOIN languages lg ON lg.id = l.lang_code ORDER BY lg.lang_code"),
         )
         facetsCache = computed
@@ -189,9 +196,10 @@ class CalibreMetadataReader(
             } else conditions += "0"
         }
         filter.format?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
-            if (hasTable("data")) {
+            val token = value.uppercase()
+            if (hasTable("data") && isValidFormatToken(token)) {
                 conditions += "EXISTS (SELECT 1 FROM data d WHERE d.book = b.id AND UPPER(d.format) = ?)"
-                args += value.uppercase()
+                args += token
             } else conditions += "0"
         }
         filter.language?.trim()?.takeIf { it.isNotEmpty() }?.let { value ->
@@ -318,7 +326,7 @@ class CalibreMetadataReader(
             )
             rs.rows.map { row ->
                 asLong(rs.value(row, "book")) to Triple(
-                    asString(rs.value(row, "format")).uppercase(),
+                    asString(rs.value(row, "format")).trim().uppercase(),
                     asString(rs.value(row, "name")),
                     asLong(rs.value(row, "uncompressed_size")),
                 )
@@ -331,7 +339,7 @@ class CalibreMetadataReader(
             val hasCover = asInt(rsValue(mainRs, row, "has_cover")) == 1
             val formats = dataRows[id].orEmpty().mapNotNull { (fmt, name, size) ->
                 val file = sanitizeSegment(name)
-                if (fmt.isEmpty() || file.isEmpty()) return@mapNotNull null
+                if (!isValidFormatToken(fmt) || file.isEmpty()) return@mapNotNull null
                 CalibreFormat(
                     format = fmt,
                     name = name,

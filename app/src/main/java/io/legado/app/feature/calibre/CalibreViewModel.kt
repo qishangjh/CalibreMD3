@@ -65,6 +65,7 @@ class CalibreViewModel(
     private var loadGeneration = 0
     /** loadMore 的原子抢占标记，避免重复 append 同一 offset。 */
     private val loadingMoreClaim = AtomicBoolean(false)
+    private var loadMoreJob: Job? = null
     private var sourceMutationJob: Job? = null
     private var authJob: Job? = null
     private var sourceSearchJob: Job? = null
@@ -173,6 +174,7 @@ class CalibreViewModel(
     private fun selectSource(id: String) {
         val gen = ++loadGeneration
         loadJob?.cancel()
+        cancelLoadMore()
         loadJob = viewModelScope.launch {
             withContext(Dispatchers.IO) { sources.select(id) }
             filter = defaultFilter()
@@ -188,6 +190,7 @@ class CalibreViewModel(
                     selFormat = null,
                     sort = LibSort.TIMESTAMP,
                     descending = true,
+                    loadingMore = false,
                     syncMessage = null,
                     errorMessage = null,
                 )
@@ -277,6 +280,7 @@ class CalibreViewModel(
             if (wasActive) {
                 val gen = ++loadGeneration
                 loadJob?.cancel()
+                cancelLoadMore()
                 filter = defaultFilter()
                 updateIfCurrent(gen) {
                     it.copy(
@@ -290,6 +294,7 @@ class CalibreViewModel(
                         selFormat = null,
                         sort = LibSort.TIMESTAMP,
                         descending = true,
+                        loadingMore = false,
                         syncMessage = null,
                         errorMessage = null,
                     )
@@ -634,11 +639,12 @@ class CalibreViewModel(
     private fun refresh() {
         val gen = ++loadGeneration
         loadJob?.cancel()
+        cancelLoadMore()
         loadJob = viewModelScope.launch { doRefresh(gen) }
     }
 
     private suspend fun doRefresh(gen: Int) {
-        updateIfCurrent(gen) { it.copy(refreshing = true, errorMessage = null) }
+        updateIfCurrent(gen) { it.copy(refreshing = true, loadingMore = false, errorMessage = null) }
         try {
             val runtime = withContext(Dispatchers.IO) { sources.activeRuntime() }
             if (runtime == null) {
@@ -713,6 +719,7 @@ class CalibreViewModel(
         val gen = ++loadGeneration
         loadJob?.cancel()
         loadJob = null
+        cancelLoadMore()
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(QUERY_DEBOUNCE_MS)
@@ -726,11 +733,12 @@ class CalibreViewModel(
         searchJob = null
         val gen = ++loadGeneration
         loadJob?.cancel()
+        cancelLoadMore()
         loadJob = launchFirstPage(gen)
     }
 
     private fun launchFirstPage(gen: Int): Job = viewModelScope.launch {
-        updateIfCurrent(gen) { it.copy(loading = true, errorMessage = null) }
+        updateIfCurrent(gen) { it.copy(loading = true, loadingMore = false, errorMessage = null) }
         try {
             val page = withContext(Dispatchers.IO) {
                 val runtime = sources.activeRuntime() ?: return@withContext null
@@ -782,7 +790,7 @@ class CalibreViewModel(
         val gen = loadGeneration
         val offset = state.books.size
         _uiState.update { it.copy(loadingMore = true) }
-        viewModelScope.launch {
+        loadMoreJob = viewModelScope.launch {
             try {
                 val page = withContext(Dispatchers.IO) {
                     val runtime = sources.activeRuntime() ?: return@withContext null
@@ -811,9 +819,21 @@ class CalibreViewModel(
             } catch (e: Exception) {
                 updateIfCurrent(gen) { it.copy(loadingMore = false, errorMessage = e.localizedMessage) }
             } finally {
-                loadingMoreClaim.set(false)
+                // 被作废的分页已由入口复位；仅同代次内才释放抢占标记，避免覆盖新分页
+                if (gen == loadGeneration) {
+                    loadingMoreClaim.set(false)
+                    _uiState.update { it.copy(loadingMore = false) }
+                }
             }
         }
+    }
+
+    /** 作废在途分页：取消协程、释放抢占标记并立即复位 loadingMore，避免底部转圈卡死。 */
+    private fun cancelLoadMore() {
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        loadingMoreClaim.set(false)
+        _uiState.update { it.copy(loadingMore = false) }
     }
 
     private suspend fun syncSourceState() {

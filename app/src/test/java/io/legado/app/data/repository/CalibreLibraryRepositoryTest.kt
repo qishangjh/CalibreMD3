@@ -1,8 +1,11 @@
 package io.legado.app.data.repository
 
 import io.legado.app.data.source.calibre.CalibreQueryRunner
+import io.legado.app.data.source.calibre.CalibreResultSet
 import io.legado.app.data.source.calibre.FixtureBlobStore
 import io.legado.app.data.source.calibre.JdbcCalibreQueryRunner
+import io.legado.app.data.source.calibre.OneDriveAuthRequiredException
+import io.legado.app.data.source.calibre.SourceAuthRequiredException
 import io.legado.app.data.source.calibre.WebDavRemoteException
 import io.legado.app.data.source.calibre.testResource
 import io.legado.app.domain.gateway.BlobSource
@@ -12,6 +15,7 @@ import io.legado.app.domain.model.CalibreSyncResult
 import io.legado.app.domain.model.LibFilter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -28,6 +32,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class CalibreLibraryRepositoryTest {
 
@@ -44,6 +50,44 @@ class CalibreLibraryRepositoryTest {
         cacheDir = cacheDir.absolutePath,
         openRunner = openRunner,
     )
+
+    /** 可暂停 query 的闸门，用于验证查询与快照切换/关闭的并发行为。 */
+    private class QueryGate {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        @Volatile var armed = false
+        @Volatile var closeCalls = 0
+        @Volatile var queryInFlight = false
+        @Volatile var closedDuringQuery = false
+    }
+
+    /** 只暂停第 gatedIndex 个 reader 的 SQL，避免刷新时新建 reader 也被卡住。 */
+    private fun gatedOpenRunner(gate: QueryGate, gatedIndex: Int = 0): (String) -> CalibreQueryRunner {
+        var index = 0
+        return { path ->
+            val myIndex = index++
+            val delegate = JdbcCalibreQueryRunner(path)
+            object : CalibreQueryRunner {
+                override fun query(sql: String, args: List<Any?>): CalibreResultSet {
+                    if (myIndex == gatedIndex && gate.armed && sql.contains("SELECT b.id")) {
+                        gate.queryInFlight = true
+                        gate.started.countDown()
+                        gate.release.await(5, TimeUnit.SECONDS)
+                        gate.queryInFlight = false
+                    }
+                    return delegate.query(sql, args)
+                }
+
+                override fun close() {
+                    if (myIndex == gatedIndex) {
+                        gate.closeCalls++
+                        if (gate.queryInFlight) gate.closedDuringQuery = true
+                    }
+                    delegate.close()
+                }
+            }
+        }
+    }
 
     /** 给 metadata.db 条目注入可控 cTag，并统计 open 次数。 */
     private class CountingBlobStore(
@@ -603,6 +647,136 @@ class CalibreLibraryRepositoryTest {
             assertEquals(1, snapshots?.size)
         } finally {
             restored.close()
+        }
+    }
+
+    @Test
+    fun `concurrent query survives snapshot swap without closed database`() = runBlocking {
+        repeat(20) { round ->
+            val base = FixtureBlobStore(sampleRoot)
+            val gate = QueryGate()
+            val repo = createRepository(base, temp.newFolder(), gatedOpenRunner(gate))
+            try {
+                assertTrue(repo.refresh().updated)
+                gate.armed = true
+                val query = async(Dispatchers.IO) { repo.books(LibFilter()) }
+                assertTrue("第 $round 轮查询应开始", gate.started.await(5, TimeUnit.SECONDS))
+                base.overrideDbBytes = File(testResource("calibre/minimal-library"), "metadata.db").readBytes()
+                val swapped = withTimeout(5_000) { repo.refresh() }
+                assertTrue(swapped.updated)
+                assertFalse("第 $round 轮旧 reader 不应在查询结束前关闭", gate.closedDuringQuery)
+                assertEquals("第 $round 轮旧 reader 应等查询结束再关闭", 0, gate.closeCalls)
+                gate.release.countDown()
+                val page = withTimeout(5_000) { query.await() }
+                assertEquals(8, page.total)
+                assertEquals("查询结束后应关闭旧 reader", 1, gate.closeCalls)
+                assertEquals("精简库之书", repo.findBook(11)?.title)
+            } finally {
+                gate.release.countDown()
+                repo.close()
+            }
+        }
+    }
+
+    @Test
+    fun `close waits for in-flight query before closing reader`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val gate = QueryGate()
+        val repo = createRepository(base, temp.newFolder(), gatedOpenRunner(gate))
+        try {
+            assertTrue(repo.refresh().updated)
+            gate.armed = true
+            val query = async(Dispatchers.IO) { repo.books(LibFilter()) }
+            assertTrue(gate.started.await(5, TimeUnit.SECONDS))
+            repo.close()
+            assertFalse("close() 不应打断在途查询", gate.closedDuringQuery)
+            assertEquals(0, gate.closeCalls)
+            gate.release.countDown()
+            val page = withTimeout(5_000) { query.await() }
+            assertEquals(8, page.total)
+            assertEquals(1, gate.closeCalls)
+            assertFalse(repo.isReady())
+            assertTrue(repo.books(LibFilter()).books.isEmpty())
+            assertNull(repo.findBook(1))
+            val afterClose = withTimeout(5_000) { repo.refresh() }
+            assertFalse(afterClose.updated)
+            assertNotNull(afterClose.error)
+        } finally {
+            gate.release.countDown()
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `old reader is closed after snapshot swap when idle`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val gate = QueryGate()
+        val repo = createRepository(base, temp.newFolder(), gatedOpenRunner(gate))
+        try {
+            assertTrue(repo.refresh().updated)
+            assertEquals("初始 reader 不应被提前关闭", 0, gate.closeCalls)
+            base.overrideDbBytes = File(testResource("calibre/minimal-library"), "metadata.db").readBytes()
+            val swapped = withTimeout(5_000) { repo.refresh() }
+            assertTrue(swapped.updated)
+            assertEquals("空闲时旧 reader 应在切换后立即关闭", 1, gate.closeCalls)
+            assertFalse(gate.closedDuringQuery)
+            assertEquals("精简库之书", repo.findBook(11)?.title)
+        } finally {
+            gate.release.countDown()
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh propagates OneDrive auth exception instead of returning error result`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource =
+                throw OneDriveAuthRequiredException("OneDrive 授权失效: HTTP 401")
+        }
+        val repo = createRepository(blobs)
+        try {
+            try {
+                repo.refresh()
+                fail("OneDriveAuthRequiredException 应向上抛出")
+            } catch (e: OneDriveAuthRequiredException) {
+                assertTrue(e.message!!.contains("401"))
+            }
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh propagates source auth exception instead of returning error result`() = runBlocking {
+        val base = FixtureBlobStore(sampleRoot)
+        val blobs = object : BlobStore by base {
+            override suspend fun open(path: String, range: LongRange?): BlobSource =
+                throw SourceAuthRequiredException("OPDS 认证失败，请检查账号和密码")
+        }
+        val repo = createRepository(blobs)
+        try {
+            try {
+                repo.refresh()
+                fail("SourceAuthRequiredException 应向上抛出")
+            } catch (e: SourceAuthRequiredException) {
+                assertTrue(e.message!!.contains("认证失败"))
+            }
+        } finally {
+            repo.close()
+        }
+    }
+
+    @Test
+    fun `refresh still converts ordinary failures into sync error result`() = runBlocking {
+        val repo = createRepository(FixtureBlobStore(sampleRoot, fail = true))
+        try {
+            val result = repo.refresh()
+            assertFalse(result.updated)
+            assertNotNull(result.error)
+            assertTrue(result.error!!.contains("模拟网络中断"))
+        } finally {
+            repo.close()
         }
     }
 }
