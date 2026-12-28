@@ -19,17 +19,9 @@ class CalibreBookLauncherTest {
     @get:Rule val temp = TemporaryFolder()
     private val sampleRoot = testResource("calibre/sample-library")
 
-    private fun book(id: Long): CalibreBook {
-        val raw = CalibreMetadataReader(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
+    private fun book(id: Long): CalibreBook =
+        CalibreMetadataReader(JdbcCalibreQueryRunner(File(sampleRoot, "metadata.db").absolutePath))
             .use { it.findBook(id)!! }
-        // 样例库的 uncompressed_size 是示意值，测试里按真实夹具文件长度对齐，避免触发大小校验失败。
-        return raw.copy(
-            formats = raw.formats.map { format ->
-                val file = File(sampleRoot, format.relativePath)
-                if (file.isFile) format.copy(size = file.length()) else format
-            },
-        )
-    }
 
     @Test
     fun `prefers epub and reuses cached file`() = runBlocking {
@@ -241,7 +233,7 @@ class CalibreBookLauncherTest {
     }
 
     @Test
-    fun `tolerates stale metadata size and leaves no part files`() = runBlocking {
+    fun `rejects download whose size differs from metadata and leaves no target or part files`() = runBlocking {
         val remoteRoot = temp.newFolder()
         File(remoteRoot, "book.epub").writeBytes("abcd".toByteArray())
         val cacheDir = temp.newFolder()
@@ -254,10 +246,32 @@ class CalibreBookLauncherTest {
             1,
             listOf(CalibreFormat(format = "EPUB", name = "book", size = 99L, relativePath = "book.epub")),
         )
-        val result = File(launcher.prepare(staleSize))
+        try {
+            launcher.prepare(staleSize)
+            fail("下载大小与元数据不一致应失败")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("正文大小校验失败"))
+        }
+        val files = File(cacheDir, "calibre/books/1").list().orEmpty()
+        assertTrue("不应留下目标文件", files.none { it == "book.epub" })
+        assertTrue("不应留下 .part", files.none { it.endsWith(".part") })
+    }
+
+    @Test
+    fun `skips size check when metadata size is unknown`() = runBlocking {
+        val remoteRoot = temp.newFolder()
+        File(remoteRoot, "book.epub").writeBytes("abcd".toByteArray())
+        val launcher = CalibreBookLauncher(
+            FixtureBlobStore(remoteRoot),
+            temp.newFolder().absolutePath,
+            CalibreBookImporter { it },
+        )
+        val unknownSize = customBook(
+            1,
+            listOf(CalibreFormat(format = "EPUB", name = "book", size = 0L, relativePath = "book.epub")),
+        )
+        val result = File(launcher.prepare(unknownSize))
         assertEquals(4L, result.length())
         assertEquals("abcd", result.readText())
-        val files = File(cacheDir, "calibre/books/1").list().orEmpty()
-        assertTrue("不应留下半成品或 .part", files.none { it.endsWith(".part") })
     }
 }

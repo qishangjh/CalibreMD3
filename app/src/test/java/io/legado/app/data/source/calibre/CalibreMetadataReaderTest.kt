@@ -69,7 +69,7 @@ class CalibreMetadataReaderTest {
         assertEquals(3, book.formats.size)
         assertEquals("EPUB", book.formats.first().format)
         assertEquals("Liu Cixin/Three Body (1)/三体.epub", book.formats.first().relativePath)
-        assertEquals(12_345_678L, book.formats.first().size)
+        assertEquals(4L, book.formats.first().size)
         assertTrue(File(sampleRoot, book.formats.first().relativePath).isFile)
         assertTrue(File(sampleRoot, book.coverPath!!).isFile)
     }
