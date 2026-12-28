@@ -78,9 +78,11 @@ fun LibraryHomeRoute(
 
     val openSwitcher: () -> Unit = { showSwitcher = true }
     val selectedCalibreId = state.selectedId.takeIf { it != LIBRARY_BUILTIN_EXPLORE }
+    val fallbackLibraryTitle = stringResource(R.string.library_title_fallback)
+    val discoveryTitle = stringResource(R.string.discovery)
     val currentTitle = state.items.firstOrNull { it.id == state.selectedId }?.let { item ->
-        if (item.isCalibre) item.title.ifBlank { "书库" } else "发现"
-    } ?: "发现"
+        if (item.isCalibre) item.title.ifBlank { fallbackLibraryTitle } else discoveryTitle
+    } ?: discoveryTitle
 
     if (selectedCalibreId != null) {
         CalibreRoute(
@@ -135,21 +137,18 @@ fun LibraryHomeRoute(
     removeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { removeTarget = null },
-            title = { Text("删除书库") },
+            title = { Text(stringResource(R.string.library_delete_title)) },
             text = {
-                Text(
-                    "将从列表移除「${target.title}」，并清理该来源的本地缓存与书架关联；" +
-                        "已导入本地书架的书籍会保留。不会删除云端文件。",
-                )
+                Text(stringResource(R.string.library_delete_message, target.title))
             },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.onIntent(LibraryHomeIntent.Remove(target.id))
                     removeTarget = null
-                }) { Text("删除") }
+                }) { Text(stringResource(R.string.library_delete_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { removeTarget = null }) { Text("取消") }
+                TextButton(onClick = { removeTarget = null }) { Text(stringResource(R.string.library_cancel)) }
             },
         )
     }
@@ -203,7 +202,7 @@ private fun LibrarySwitcherSheet(
                         }
                     }
                     if (item.isCalibre) {
-                        TextButton(onClick = { onRemoveRequest(item) }) { Text("删除") }
+                        TextButton(onClick = { onRemoveRequest(item) }) { Text(stringResource(R.string.library_delete_confirm)) }
                     }
                 }
             }

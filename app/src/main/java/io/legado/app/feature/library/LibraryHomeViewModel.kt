@@ -1,7 +1,9 @@
 package io.legado.app.feature.library
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
 import androidx.lifecycle.viewModelScope
+import io.legado.app.R
+import io.legado.app.base.BaseViewModel
 import io.legado.app.data.repository.CalibreSourceManager
 import io.legado.app.data.source.calibre.LibrarySelectionStore
 import io.legado.app.domain.model.LibrarySourceConfig
@@ -23,9 +25,10 @@ import kotlinx.coroutines.withContext
  * 只负责选择状态与列表投影；真正的书库内容分别由 ExploreMainRoute / CalibreRoute 承载。
  */
 class LibraryHomeViewModel(
+    app: Application,
     private val sources: CalibreSourceManager,
     private val selection: LibrarySelectionStore,
-) : ViewModel() {
+) : BaseViewModel(app) {
 
     private val _uiState = MutableStateFlow(LibraryHomeUiState())
     val uiState: StateFlow<LibraryHomeUiState> = _uiState.asStateFlow()
@@ -87,7 +90,12 @@ class LibraryHomeViewModel(
         viewModelScope.launch {
             val error = runCatching { withContext(Dispatchers.IO) { sources.remove(id) } }.exceptionOrNull()
             if (error != null) {
-                _messages.tryEmit("删除书库失败：${error.localizedMessage ?: "未知错误"}")
+                _messages.tryEmit(
+                    context.getString(
+                        R.string.library_error_delete_failed,
+                        error.localizedMessage ?: context.getString(R.string.library_error_unknown),
+                    ),
+                )
             }
         }
     }

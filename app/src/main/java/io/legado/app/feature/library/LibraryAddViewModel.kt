@@ -1,8 +1,11 @@
 package io.legado.app.feature.library
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.annotation.StringRes
 import androidx.lifecycle.viewModelScope
 import io.legado.app.BuildConfig
+import io.legado.app.R
+import io.legado.app.base.BaseViewModel
 import io.legado.app.data.repository.CalibreSourceManager
 import io.legado.app.data.repository.contentServerEntryUrl
 import io.legado.app.data.source.calibre.HttpTransport
@@ -39,12 +42,13 @@ import kotlinx.coroutines.withTimeout
  * 目录里有 metadata.db 才允许连接。WebDAV 走同一套目录选择；Content Server / OPDS 走表单 + 测试。
  */
 class LibraryAddViewModel(
+    app: Application,
     private val sources: CalibreSourceManager,
     private val authorizer: OneDriveAuthorizer,
     private val authClient: OneDriveAuthClient,
     private val tokenStore: OneDriveTokenStore,
     private val transport: HttpTransport,
-) : ViewModel() {
+) : BaseViewModel(app) {
 
     private val _uiState = MutableStateFlow(LibraryAddUiState())
     val uiState: StateFlow<LibraryAddUiState> = _uiState.asStateFlow()
@@ -142,7 +146,7 @@ class LibraryAddViewModel(
             it.copy(
                 page = AddLibraryPage.ONEDRIVE,
                 busy = true,
-                status = "连接中…",
+                status = context.getString(R.string.library_status_connecting),
                 errorMessage = null,
                 testOk = null,
                 auth = null,
@@ -183,7 +187,10 @@ class LibraryAddViewModel(
                         busy = false,
                         status = null,
                         auth = null,
-                        errorMessage = "OneDrive 连接失败：${e.message ?: "请重试"}",
+                        errorMessage = context.getString(
+                            R.string.library_error_onedrive_failed,
+                            e.message ?: context.getString(R.string.library_error_retry),
+                        ),
                     )
                 }
             }
@@ -207,7 +214,7 @@ class LibraryAddViewModel(
         if (_uiState.value.busy) return
         val baseUrl = baseUrlRaw.trim().trimEnd('/')
         val username = usernameRaw.trim()
-        validateHttpUrl(baseUrl, "服务器地址")?.let { message ->
+        validateHttpUrl(baseUrl, R.string.library_field_server_url)?.let { message ->
             _uiState.update { it.copy(errorMessage = message, testOk = null) }
             return
         }
@@ -220,7 +227,12 @@ class LibraryAddViewModel(
                     transport = transport,
                 )
             } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "服务器地址无效", testOk = null) }
+                _uiState.update {
+                    it.copy(
+                        errorMessage = e.message ?: context.getString(R.string.library_error_invalid_url),
+                        testOk = null,
+                    )
+                }
                 return
             }
             actionJob?.cancel(); actionJob = null
@@ -243,7 +255,14 @@ class LibraryAddViewModel(
             val gen = ++actionGeneration
             actionJob?.cancel()
             actionJob = viewModelScope.launch {
-                _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null, testOk = null) }
+                _uiState.update {
+                    it.copy(
+                        busy = true,
+                        status = context.getString(R.string.library_status_connecting),
+                        errorMessage = null,
+                        testOk = null,
+                    )
+                }
                 try {
                     withContext(Dispatchers.IO) {
                         withTimeout(LIST_TIMEOUT_MS) {
@@ -254,7 +273,14 @@ class LibraryAddViewModel(
                     _uiState.update { it.copy(busy = false, status = null, testOk = true) }
                 } catch (e: TimeoutCancellationException) {
                     if (gen == actionGeneration) {
-                        _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                        _uiState.update {
+                            it.copy(
+                                busy = false,
+                                status = null,
+                                testOk = false,
+                                errorMessage = context.getString(R.string.library_error_timeout),
+                            )
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -273,15 +299,26 @@ class LibraryAddViewModel(
         if (_uiState.value.busy) return
         val baseUrl = baseUrlRaw.trim().trimEnd('/')
         val username = usernameRaw.trim()
-        val label = if (page == AddLibraryPage.CONTENT_SERVER) "服务器地址" else "OPDS 地址"
-        validateHttpUrl(baseUrl, label)?.let { message ->
+        val labelRes = if (page == AddLibraryPage.CONTENT_SERVER) {
+            R.string.library_field_server_url
+        } else {
+            R.string.library_field_opds_url
+        }
+        validateHttpUrl(baseUrl, labelRes)?.let { message ->
             _uiState.update { it.copy(errorMessage = message, testOk = null) }
             return
         }
         val gen = ++actionGeneration
         actionJob?.cancel()
         actionJob = viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null, testOk = null) }
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    status = context.getString(R.string.library_status_connecting),
+                    errorMessage = null,
+                    testOk = null,
+                )
+            }
             try {
                 withContext(Dispatchers.IO) { probeCatalog(page, baseUrl, username, password) }
                 if (!actionStillValid(gen, page)) return@launch
@@ -301,7 +338,14 @@ class LibraryAddViewModel(
                 }
             } catch (e: TimeoutCancellationException) {
                 if (gen == actionGeneration) {
-                    _uiState.update { it.copy(busy = false, status = null, testOk = false, errorMessage = "连接太慢，请重试") }
+                    _uiState.update {
+                        it.copy(
+                            busy = false,
+                            status = null,
+                            testOk = false,
+                            errorMessage = context.getString(R.string.library_error_timeout),
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -328,7 +372,13 @@ class LibraryAddViewModel(
             try {
                 loadFolder(target, path)
             } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(busy = false, status = null, errorMessage = "连接太慢，请重试") }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        status = null,
+                        errorMessage = context.getString(R.string.library_error_timeout),
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -339,12 +389,18 @@ class LibraryAddViewModel(
 
     private suspend fun loadFolder(target: BrowseSession, path: String) {
         _uiState.update {
-            it.copy(busy = true, status = "正在列出文件夹…", errorMessage = null, testOk = null, libraryFound = false)
+            it.copy(
+                busy = true,
+                status = context.getString(R.string.library_status_listing_folders),
+                errorMessage = null,
+                testOk = null,
+                libraryFound = false,
+            )
         }
         val entries = withContext(Dispatchers.IO) {
             withTimeout(LIST_TIMEOUT_MS) { target.store.list(path) }
         }
-        _uiState.update { it.copy(status = "正在寻找书库…") }
+        _uiState.update { it.copy(status = context.getString(R.string.library_status_looking_library)) }
         val folders = entries.asSequence().filter { it.isDir }.map { it.name }.sorted().toList()
         val found = entries.any { !it.isDir && it.name.equals("metadata.db", ignoreCase = true) }
         _uiState.update {
@@ -388,7 +444,7 @@ class LibraryAddViewModel(
         val state = _uiState.value
         if (!state.libraryFound) {
             _uiState.update {
-                it.copy(errorMessage = "这里不是 Calibre 书库：请选择包含 metadata.db 的目录，而不是单本书的文件")
+                it.copy(errorMessage = context.getString(R.string.library_error_not_library))
             }
             return
         }
@@ -398,7 +454,13 @@ class LibraryAddViewModel(
         val gen = ++actionGeneration
         actionJob?.cancel()
         actionJob = viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, status = "连接中…", errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    status = context.getString(R.string.library_status_connecting),
+                    errorMessage = null,
+                )
+            }
             try {
                 val config = withContext(Dispatchers.IO) {
                     if (!actionStillValid(gen)) return@withContext null
@@ -406,7 +468,7 @@ class LibraryAddViewModel(
                         AddLibraryPage.ONEDRIVE -> sources.addOneDrive(name, relative, null)
                         AddLibraryPage.WEBDAV ->
                             sources.addWebDav(name, target.baseUrl, relative, target.username, target.password)
-                        else -> error("不支持的来源")
+                        else -> error(context.getString(R.string.library_error_unsupported_source))
                     }
                 }
                 if (config == null || !actionStillValid(gen)) return@launch
@@ -415,7 +477,13 @@ class LibraryAddViewModel(
                 throw e
             } catch (e: Exception) {
                 if (gen == actionGeneration) {
-                    _uiState.update { it.copy(busy = false, status = null, errorMessage = e.message ?: "保存书库失败") }
+                    _uiState.update {
+                        it.copy(
+                            busy = false,
+                            status = null,
+                            errorMessage = e.message ?: context.getString(R.string.library_error_save_failed),
+                        )
+                    }
                 }
             }
         }
@@ -423,16 +491,22 @@ class LibraryAddViewModel(
 
     // ---------------- 辅助 ----------------
 
-    private fun validateHttpUrl(url: String, label: String): String? = when {
-        url.isBlank() -> "请填写$label"
-        !url.startsWith("http://") && !url.startsWith("https://") -> "$label 需以 http:// 或 https:// 开头"
-        else -> null
+    private fun validateHttpUrl(url: String, @StringRes labelRes: Int): String? {
+        val label = context.getString(labelRes)
+        return when {
+            url.isBlank() -> context.getString(R.string.library_error_url_required, label)
+            !url.startsWith("http://") && !url.startsWith("https://") ->
+                context.getString(R.string.library_error_url_scheme, label)
+            else -> null
+        }
     }
 
     private fun friendly(e: Throwable): String = when (e) {
-        is SourceAuthRequiredException -> e.message ?: "用户名或密码错误"
-        is LibrarySourceException -> e.message ?: "连接失败"
-        else -> e.message ?: "连接失败"
+        is SourceAuthRequiredException ->
+            e.message ?: context.getString(R.string.library_error_bad_credentials)
+        is LibrarySourceException ->
+            e.message ?: context.getString(R.string.library_error_connect_failed)
+        else -> e.message ?: context.getString(R.string.library_error_connect_failed)
     }
 
     private companion object {
