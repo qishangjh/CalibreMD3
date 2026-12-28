@@ -20,6 +20,8 @@ class CalibreSourceManager(
     private val secrets: LibrarySecretStore,
     private val factory: SourceRuntimeFactory,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** 来源被删除后的清理钩子（封面缓存、书架映射等），失败不影响删除结果。 */
+    private val onSourceRemoved: suspend (String) -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -33,19 +35,22 @@ class CalibreSourceManager(
     private var runtime: LibrarySourceRuntime? = null
     private var runtimeSourceId: String? = null
 
+    /** 非活动来源的运行时 LRU 缓存（accessOrder=true），避免每次跨库搜索都重建并重抓 OPDS 目录。 */
+    private val inactiveRuntimes = LinkedHashMap<String, LibrarySourceRuntime>(4, 0.75f, true)
+
     suspend fun init() {
         mutex.withLock { initLocked() }
     }
 
     /**
-     * 在指定来源上执行一段工作：当前活动来源复用已建好的运行时，其他来源临时创建、用完即关。
+     * 在指定来源上执行一段工作：当前活动来源复用已建好的运行时；非活动来源复用 LRU 缓存中的
+     * 运行时（未命中才创建并放入缓存），block 结束后只释放租约，不立即关闭。
      * 不改变当前选中项，供搜索与换源这类需要跨书库查询的场景使用。
      *
      * 在互斥锁内一次性解析出与 sourceId 对应的运行时并持有租约，整个 block 期间不会被
-     * 切来源关闭；活动运行时被 select() 退役时也会等租约释放后再真正关闭。
+     * 切来源/缓存淘汰关闭；被淘汰或删除时由租约延迟到最后一个 block 结束再真正关闭。
      */
     suspend fun <T> withRuntime(sourceId: String, block: suspend (LibrarySourceRuntime) -> T): T? {
-        var temporary = false
         val runtime = mutex.withLock {
             initLocked()
             val config = _sources.value.firstOrNull { it.id == sourceId } ?: return@withLock null
@@ -61,18 +66,26 @@ class CalibreSourceManager(
                     recreated
                 }
             } else {
-                temporary = true
-                factory.create(config)
+                val cached = inactiveRuntimes[config.id]
+                if (cached != null && cached.tryAcquire()) {
+                    cached
+                } else {
+                    if (cached != null) {
+                        inactiveRuntimes.remove(config.id)
+                        runCatching { cached.close() }
+                    }
+                    val created = factory.create(config)
+                    inactiveRuntimes[config.id] = created
+                    trimInactiveLocked()
+                    created.tryAcquire()
+                    created
+                }
             }
         } ?: return null
         return try {
             block(runtime)
         } finally {
-            if (temporary) {
-                runCatching { runtime.close() }
-            } else {
-                runtime.release()
-            }
+            runtime.release()
         }
     }
 
@@ -102,6 +115,8 @@ class CalibreSourceManager(
             _activeId.value = id
             store.saveActiveId(id)
             invalidateRuntimeLocked()
+            // 该来源即将成为活动来源，缓存里的旧运行时不再需要
+            closeInactiveLocked(id)
         }
         true
     }
@@ -218,7 +233,7 @@ class CalibreSourceManager(
         config
     }
 
-    /** 删除来源只影响本地配置；删空后 sources 为空。 */
+    /** 删除来源：移除配置与 secret，关闭并淘汰其运行时，清理本地缓存与书架关联。 */
     suspend fun remove(id: String): Boolean = mutex.withLock {
         initLocked()
         val current = _sources.value
@@ -227,17 +242,24 @@ class CalibreSourceManager(
         store.saveAll(next)
         _sources.value = next
         runCatching { secrets.remove(id) }
+        closeInactiveLocked(id)
         if (_activeId.value == id) {
             val nextActive = next.firstOrNull()?.id
             _activeId.value = nextActive
             store.saveActiveId(nextActive)
             invalidateRuntimeLocked()
         }
+        // 清理失败不影响删除结果；先关闭运行时再删目录，避免正在写的文件被删除。
+        runCatching { factory.deleteSourceData(id) }
+        runCatching { onSourceRemoved(id) }
         true
     }
 
     suspend fun close() {
-        mutex.withLock { invalidateRuntimeLocked() }
+        mutex.withLock {
+            invalidateRuntimeLocked()
+            closeAllInactiveLocked()
+        }
     }
 
     private suspend fun initLocked() {
@@ -267,10 +289,38 @@ class CalibreSourceManager(
         runtimeSourceId = null
     }
 
-    private fun normalizeRoot(path: String): String = path.trim().trim('/')
+    private fun closeInactiveLocked(id: String) {
+        inactiveRuntimes.remove(id)?.let { runCatching { it.close() } }
+    }
+
+    private fun closeAllInactiveLocked() {
+        val cached = inactiveRuntimes.values.toList()
+        inactiveRuntimes.clear()
+        cached.forEach { runCatching { it.close() } }
+    }
+
+    /** 超出容量时淘汰最久未使用的非活动运行时；被淘汰的运行时若仍持有租约，会延迟到租约释放后关闭。 */
+    private fun trimInactiveLocked() {
+        while (inactiveRuntimes.size > INACTIVE_RUNTIME_CAPACITY) {
+            val eldest = inactiveRuntimes.entries.iterator().next()
+            inactiveRuntimes.remove(eldest.key)
+            runCatching { eldest.value.close() }
+        }
+    }
+
+    private fun normalizeRoot(path: String): String {
+        val trimmed = path.trim()
+        require(!trimmed.contains('\\')) { "根目录不能包含反斜杠" }
+        val segments = trimmed.split('/').filter { it.isNotEmpty() }
+        require(segments.none { it == "." || it == ".." }) { "根目录不能包含 . 或 .. 路径段" }
+        return segments.joinToString("/")
+    }
 
     companion object {
         /** 旧版本自动创建的占位来源 id；仅用于 init 迁移时清理。 */
         const val DEFAULT_ONEDRIVE_ID = "onedrive-default"
+
+        /** 非活动来源运行时的缓存容量（同时最多保留 2 个）。 */
+        const val INACTIVE_RUNTIME_CAPACITY = 2
     }
 }
