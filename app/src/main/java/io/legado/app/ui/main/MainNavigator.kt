@@ -276,16 +276,6 @@ object MainNavigator {
                 }
             }
 
-            MainRouteCalibre -> {
-                if (currentRoute == MainRouteHome) {
-                    backStack.add(route)
-                } else {
-                    backStack.clear()
-                    backStack.add(MainRouteHome)
-                    backStack.add(route)
-                }
-            }
-
             // 全局搜索命中书库书籍时进入详情；从搜索页进来要能返回搜索结果。
             is MainRouteCalibreBook -> {
                 if (
