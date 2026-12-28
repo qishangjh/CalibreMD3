@@ -7,6 +7,44 @@ runs:
       uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
       with:
         packages: 'platform-tools platforms;android-36 platforms;android-37.0 platforms;android-37.1 build-tools;36.0.0 build-tools;37.0.0'
+
+    # UI fork 的 Maven 产物每次由源码现场发布（不推送远端），冷跑约 4~6 分钟，
+    # 而 auto-release 的 appCore / appComic 两个矩阵腿各要跑一遍，这里缓存到 build/ui-forks/maven。
+    # key 绑定 libs.versions.toml（其中的 fork 版本串强制带 -legado.{commit12}）与两个脚本，
+    # 子模块提交或脚本一变即自动失效，不会用到与源码不一致的产物。
+    - name: Restore UI fork artifacts
+      id: forks-cache
+      uses: actions/cache@v4
+      with:
+        path: build/ui-forks/maven
+        key: ui-forks-${{ hashFiles('gradle/libs.versions.toml', 'scripts/prepare-ui-forks.py', 'scripts/verify-ui-forks.py') }}
+
+    - name: Verify cached UI fork artifacts
+      id: verify-forks
+      if: steps.forks-cache.outputs.cache-hit == 'true'
+      continue-on-error: true
+      shell: bash
+      run: python3 scripts/verify-ui-forks.py
+
+    # 缓存未命中，或命中了但校验不过，都退回完整构建。
     - name: Build pinned UI artifacts
+      if: steps.forks-cache.outputs.cache-hit != 'true' || steps.verify-forks.outcome == 'failure'
       shell: bash
       run: python3 scripts/prepare-ui-forks.py
+
+    # CI runner 是 4 核，而工程 gradle.properties 的 org.gradle.workers.max=2 是为
+    # 本地双工程并行构建降内存峰值设的，在 CI 会直接砍掉一半并行度。
+    # GRADLE_USER_HOME/gradle.properties 的优先级高于工程目录，所以只在这里覆盖，不动本地配置。
+    - name: Raise Gradle workers for CI
+      shell: bash
+      run: |
+        set -euo pipefail
+        target="${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+        mkdir -p "$(dirname "$target")"
+        touch "$target"
+        if grep -q '^org\.gradle\.workers\.max=' "$target"; then
+          sed -i 's/^org\.gradle\.workers\.max=.*/org.gradle.workers.max=4/' "$target"
+        else
+          printf '\norg.gradle.workers.max=4\n' >> "$target"
+        fi
+        grep '^org\.gradle\.workers\.max=' "$target"
