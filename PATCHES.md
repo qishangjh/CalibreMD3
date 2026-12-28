@@ -256,6 +256,61 @@ Release 签名沿用上游已有的 `RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWO
 | `.github/workflows/build-apk-for-user.yml` | 构建步骤 | 改构建并分发 Release 变体（正式签名、R8），产物名统一为 `KUreader-*` | 用户构建包与正式发布一致 |
 | `baselineProfile/src/main/java/io/legado/baselineprofile/*.kt` | 默认包名兜底 | 同步为新 applicationId | 手动跑 Macrobenchmark 时包名兜底值保持正确 |
 
+## 上游文件改动补充登记（2026-12-28 审计补齐）
+
+2026-12-28 同步机制审计发现：相对上游基线 `0fa3bcb` 改/删了 113 个上游文件，本表此前只登记 49 个，另有 **65 个**（改 29、删 36，含本次删除的 `autoupdatefork.yml`）漏登。以下按文件补齐，后续同步按此逐条核对。
+
+### 构建 / CI / 仓库配置（改）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `.github/workflows/verify.yml` | 门禁分层：PR 与 main push 只跑快门禁（编译 + 架构护栏 + 全量 JVM 单测）；新增 `schedule` 每周一 03:00 UTC 慢巡检与 `workflow_dispatch.full_gate` 输入（lint + androidTest 编译）；移除 `assembleApp*Debug` / `assembleAppCoreRelease` | 把门禁耗时压到 ~1 分钟；发布包由 `Auto Build` 负责，避免重复构建 |
+| `.gitignore` | 追加 `*.jks`、`*.keystore` | 签名密钥绝不入库 |
+| `README.md` | 重写为「酷阅 KUreader」品牌 README（徽章、下载、功能、路线图、`README_EN.md` 链接） | 项目品牌化 |
+| `scripts/run-gradle-with-retry.sh` | 注释同步门禁分层与耗时说明 | 与 `verify.yml` 保持一致 |
+| `baselineProfile/src/main/java/io/legado/baselineprofile/BaselineProfileGenerator.kt`、`baselineProfile/src/main/java/io/legado/baselineprofile/StartupBenchmarks.kt` | 默认包名兜底 `io.legato.kazusa` → `io.github.qishangjh.kureader` | 与 `applicationId` 保持一致 |
+
+### 业务源码（改）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `app/src/main/java/io/legado/app/help/coil/CoverFetcher.kt` | 抽出 `fallbackCachedCover()`；防盗链 HTML/JSON 等非图片 200 响应不写持久缓存，进 5 分钟冷却并回退本书上次成功封面 | 坏封面文件被永久命中，书源恢复后仍显示灰图 |
+| `app/src/main/java/io/legado/app/help/coil/CoverFileCache.kt` | 新增 `cacheLock` 串行化缓存读写；别名文件校验禁止目录穿越；清理空/失效别名与坏文件；校验大小上限 | 并发写坏缓存、缓存目录路径安全 |
+| `app/src/main/java/io/legado/app/help/http/HttpHelper.kt` | 封面请求仅在响应成功且确认为图片（`image/` 前缀或魔数嗅探）时注入 30 天强缓存，否则 `no-store` | 防止错误页被强缓存 30 天 |
+| `app/src/main/java/io/legado/app/ui/main/MainNavigator.kt` | 补 `MainRouteCalibre` / `MainRouteCalibreBook` 的返回栈分支 | 修复书库入口点击被静默忽略（`MainRouteCalibre` 分支将在 P3-T1 删除） |
+
+### 图标资源（改）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`、`app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml`、`app/src/main/res/mipmap-anydpi-v26/launcher0.xml`、`app/src/main/res/mipmap-anydpi-v26/launcherw.xml` | 前景/单色改指新 `ic_launcher_foreground*` / `ic_launcher_foreground_alt*`；`launcher0` = 图标 2；`launcherw` 背景改用 `ic_launcher_background` | M7 图标更换 |
+| `app/src/main/res/mipmap-mdpi/ic_launcher_round.webp`、`app/src/main/res/mipmap-hdpi/ic_launcher_round.webp`、`app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp`、`app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp`、`app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp` | 用图标 1 重新生成圆形传统图标 | 同上 |
+
+### 删除的上游文件（删）
+
+| 文件 | 原因 |
+|---|---|
+| `.github/workflows/legado.jks` | 上游内置签名 keystore，删除避免私钥入库 |
+| `.github/workflows/autoupdatefork.yml` | 指向 `gedoor/legado` 的 `master`（本仓库无该分支），运行均为 skipped；2026-12-28 决策改为手动同步，删除以免休眠任务突然执行 |
+| `app/src/main/res/drawable/ic_launcher1.xml`、`ic_launcher1_b.xml`、`ic_launcher2.xml`、`ic_launcher3.xml`、`ic_launcher4.xml`、`ic_launcher4_b.xml`、`ic_launcher5.xml`、`ic_launcher5_b.xml`、`ic_launcher6.xml`、`ic_launcher7.xml`、`ic_launcher7_b.xml`、`ic_launcher_foreground.xml`、`ic_launcher_foreground_m.xml`（均位于 `app/src/main/res/drawable/`） | 旧矢量图标，M7 换成两套新前景/单色后删除 |
+| `app/src/main/res/mipmap-anydpi-v26/launcher1.xml`、`launcher2.xml`、`launcher3.xml`、`launcher4.xml`、`launcher5.xml`、`launcher6.xml` | 旧图标别名，图标精简为 `LauncherW` / `Launcher0` 两项后删除 |
+| 测试（15 个，均位于 `app/src/test/java/io/legado/app/`）：`ui/theme/OxygenEngineTest.kt`、`ui/theme/OxygenTypographyTest.kt`、`ui/widget/components/AppTextFieldMiuixStateTest.kt`、`ui/widget/components/MochiControlsTest.kt`、`ui/widget/components/MochiOverlaysAndBarsTest.kt`、`ui/widget/components/OxygenPullToRefreshTest.kt`、`ui/widget/components/icon/AppIconsOxygenTest.kt`、`ui/widget/components/menu/AppChoiceCompactContractTest.kt`、`ui/widget/components/menu/AppMenuDividerContractTest.kt`、`ui/widget/components/menu/AppMiuixMenuContractTest.kt`、`ui/widget/components/menu/MenuChildrenCallbackContractTest.kt`、`ui/widget/components/menu/OxygenDropdownMenuTest.kt`、`ui/widget/components/tabRow/AppTabRowTest.kt`、`ui/widget/components/tabRow/CardTabRowTest.kt`、`ui/widget/components/topbar/OxygenTopBarActionsTest.kt` | M5-F 起 Oxygen / Miuix / Mochi 引擎不可选，清理其过时用例（提交 `1660fe2f4`） |
+
+### 适配 Material-only 的测试改动（改）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `app/src/test/java/io/legado/app/feature/settings/search/ExtendedSettingsSearchTest.kt` | 删除 Mochi 专属设置搜索用例 | 引擎已移除 |
+| `app/src/test/java/io/legado/app/ui/main/MainNavRouteRegistryTest.kt` | 收集路由时跳过 `MainRouteConst`，按声明区间切片 | 常量容器不算目的地 |
+| `app/src/test/java/io/legado/app/ui/main/bookshelf/BookshelfSelectionBarTest.kt` | 引擎改 `material`，不再断言 Oxygen 的 20dp 留白，改为校验对齐不抖动 | 同上 |
+| `app/src/test/java/io/legado/app/ui/theme/AppThemeEngineTest.kt` | 删除 Miuix / Mochi 主题用例 | 同上 |
+| `app/src/test/java/io/legado/app/ui/theme/ComposeEngineTest.kt` | 去掉 Miuix 大小写用例，仅保留 material 回退断言 | 同上 |
+| `app/src/test/java/io/legado/app/ui/widget/components/CouiFloatingAndMenusTest.kt` | 引擎列表收敛为 `material` / `coui`，去掉 Miuix squircle 分支 | 同上 |
+| `app/src/test/java/io/legado/app/ui/widget/components/OptionSheetAndDialogContractTest.kt` | 删除 Miuix 弹层相关断言 | 同上 |
+| `app/src/test/java/io/legado/app/ui/widget/components/SearchBarEngineTest.kt` | 删除 Oxygen 搜索栏用例 | 同上 |
+| `app/src/test/java/io/legado/app/ui/widget/components/TopBarActionButtonInteractionTest.kt` | `miuix` 校验改为 `material`，删原生尺寸断言 | 同上 |
+| `app/src/test/java/io/legado/app/ui/widget/components/menu/SelectionItemCardMenuContractTest.kt` | 注释去掉 Mochi 引用 | 文档同步 |
+
 ## 上游同步记录
 
 ### 2026-12-28：`d0975f3` → `0fa3bcb`
