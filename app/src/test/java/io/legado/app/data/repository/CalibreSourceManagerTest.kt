@@ -5,6 +5,7 @@ import io.legado.app.data.source.calibre.CalibreBookLauncher
 import io.legado.app.data.source.calibre.FixtureBlobStore
 import io.legado.app.data.source.calibre.InMemoryLibrarySecretStore
 import io.legado.app.data.source.calibre.InMemoryLibrarySourceStore
+import io.legado.app.data.source.calibre.LibrarySourceStore
 import io.legado.app.domain.gateway.CalibreLibraryGateway
 import io.legado.app.domain.model.CalibreBook
 import io.legado.app.domain.model.CalibreSyncResult
@@ -287,5 +288,39 @@ class CalibreSourceManagerTest {
         assertTrue("非活动来源的临时运行时应在 finally 关闭", factory.closed.contains(b.id))
         assertEquals(a.id, manager.activeRuntime()?.config?.id)
         manager.close()
+    }
+
+    @Test
+    fun `init retries after loadAll failure instead of staying uninitialized forever`() = runBlocking {
+        val saved = listOf(
+            LibrarySourceConfig("webdav-a", "备用", LibrarySourceType.WEBDAV, baseUrl = "https://a.example.com"),
+        )
+        val delegate = InMemoryLibrarySourceStore(saved, activeId = "webdav-a")
+        var loadCalls = 0
+        val store = object : LibrarySourceStore {
+            override suspend fun loadAll(): List<LibrarySourceConfig> {
+                loadCalls++
+                if (loadCalls == 1) throw IllegalStateException("模拟存储读取失败")
+                return delegate.loadAll()
+            }
+
+            override suspend fun saveAll(sources: List<LibrarySourceConfig>) = delegate.saveAll(sources)
+            override suspend fun loadActiveId(): String? = delegate.loadActiveId()
+            override suspend fun saveActiveId(id: String?) = delegate.saveActiveId(id)
+        }
+        val manager = CalibreSourceManager(store, InMemoryLibrarySecretStore(), FakeFactory(temp.newFolder()))
+        try {
+            manager.init()
+            fail("首次 loadAll 失败应向上抛出")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message.orEmpty().contains("模拟存储读取失败"))
+        }
+        assertTrue("失败后不应发布半成品来源", manager.sources.value.isEmpty())
+        assertNull(manager.activeId.value)
+
+        manager.init()
+        assertEquals("第二次 init 应重新读取", 2, loadCalls)
+        assertEquals(listOf("webdav-a"), manager.sources.value.map { it.id })
+        assertEquals("webdav-a", manager.activeId.value)
     }
 }

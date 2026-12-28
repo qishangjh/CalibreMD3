@@ -242,16 +242,17 @@ class CalibreSourceManager(
 
     private suspend fun initLocked() {
         if (initialized) return
-        initialized = true
         val raw = store.loadAll()
         // 旧版本会自动种一个 onedrive-default 占位来源；现在全部由用户添加，迁移时清掉。
         val loaded = raw.filterNot { it.id == DEFAULT_ONEDRIVE_ID }
         if (loaded.size != raw.size) store.saveAll(loaded)
-        _sources.value = loaded
         val storedActive = store.loadActiveId()
         val active = storedActive?.takeIf { id -> loaded.any { it.id == id } } ?: loaded.firstOrNull()?.id
-        _activeId.value = active
         if (storedActive != active) store.saveActiveId(active)
+        // 全部读取/保存成功后才发布状态并标记已初始化；失败时保持未初始化，下一次 init() 可重试。
+        _sources.value = loaded
+        _activeId.value = active
+        initialized = true
     }
 
     private suspend fun persistNewLocked(config: LibrarySourceConfig) {
