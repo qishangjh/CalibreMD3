@@ -23,6 +23,7 @@ import okio.Buffer
 import splitties.init.appCtx
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 class CoverFetcher(
     private val url: String,
@@ -105,7 +106,6 @@ class CoverFetcher(
         // 注意：WiFi 限制与失败冷却不能挡在本地缓存读取之前，
         // 否则某个 URL 一次失败后 5 分钟内连本地已有缓存都会被强制置灰。
         var rawBytes: ByteArray? = null
-        var cachedDecodedBytes: ByteArray? = null
         var fromCache = false
         try {
             withContext(Dispatchers.IO) {
@@ -118,16 +118,8 @@ class CoverFetcher(
                     .build()
                 val cacheResponse = callFactory.newCall(cacheRequest).execute()
                 if (cacheResponse.isSuccessful) {
-                    val bytes = cacheResponse.body.use { it.bytes() }
-                    // 旧版本可能把防盗链 HTML/JSON 错误页按 30 天写进 HTTP 缓存，
-                    // 且 FORCE_CACHE/带 maxAge 的请求会一直命中这份坏数据。命中后先校验：
-                    // 不是有效图片就丢弃，按缓存 miss 走网络，让新响应覆盖坏条目。
-                    val decoded = decodeCoverBytes(url, bytes, isManga, source, mangaBook)
-                    if (decoded != null && isLikelyCoverImage(decoded)) {
-                        cachedDecodedBytes = decoded
-                        rawBytes = bytes
-                        fromCache = true
-                    }
+                    fromCache = true
+                    cacheResponse.body.use { rawBytes = it.bytes() }
                 } else {
                     cacheResponse.close()
                     // 缓存 miss，下面再走网络
@@ -139,7 +131,7 @@ class CoverFetcher(
             // HTTP 缓存读取异常（如缓存损坏），降级走网络
         }
 
-        // ===== 第三级：本地全部 miss（或缓存内容已失效），才允许请求网络 =====
+        // ===== 第三级：本地全部 miss，才允许请求网络 =====
         if (rawBytes == null) {
             if (loadOnlyWifi && !appCtx.isWifiConnect) {
                 throw IOException("WiFi not available, loadOnlyWifi enabled")
@@ -157,11 +149,11 @@ class CoverFetcher(
                         .tag(ProgressUrlTag::class.java, ProgressUrlTag(progressUrl))
                         .apply { requestHeaders?.forEach { (key, value) -> addHeader(key, value) } }
                         .tag(COVER_REQUEST_TAG)
-                        // 缓存已在上面显式读过并校验；这里用 noCache 强制跳过 HTTP 缓存直取网络，
-                        // 否则旧版写入的坏条目（响应头带 30 天 max-age 且仍新鲜）会被
-                        // CacheInterceptor 直接返回，导致即使走“网络分支”也永远拿不到新图。
-                        // 拿到新图后由 CacheInterceptor 写回，覆盖掉旧条目。
-                        .cacheControl(CacheControl.Builder().noCache().build())
+                        .cacheControl(
+                            CacheControl.Builder()
+                                .maxAge(30, TimeUnit.DAYS)
+                                .build()
+                        )
                         .build()
                     val networkResponse = callFactory.newCall(networkRequest).execute()
                     val body = networkResponse.body
@@ -201,11 +193,19 @@ class CoverFetcher(
         }
 
         // 到这里必定已拿到字节（本地缓存/OkHttp 缓存/网络三选一，否则已抛出）。
-        // 缓存分支在上面已解码校验过，直接复用，避免同一份字节解两次。
-        val decodedBytes = cachedDecodedBytes ?: run {
-            val fetchedBytes = rawBytes ?: throw IOException("封面数据为空: $url")
+        // rawBytes 在 lambda 内赋值，Kotlin 无法智能转换为非空，这里显式收敛。
+        val fetchedBytes = rawBytes ?: throw IOException("封面数据为空: $url")
+
+        // Decrypt if needed (applies to both cached and network bytes)
+        val decodedBytes = if (ImageUtils.skipDecode(source, !isManga)) {
+            fetchedBytes
+        } else {
             withContext(Dispatchers.IO) {
-                decodeCoverBytes(url, fetchedBytes, isManga, source, mangaBook)
+                if (isManga) {
+                    ImageUtils.decode(url, fetchedBytes, false, source, mangaBook)
+                } else {
+                    ImageUtils.decode(url, fetchedBytes, true, source)
+                }
             } ?: throw IOException("图片解密失败")
         }
 
@@ -234,22 +234,6 @@ class CoverFetcher(
             mimeType = null,
             dataSource = if (fromCache) DataSource.DISK else DataSource.NETWORK
         )
-    }
-
-    /** 按书源封面解密规则还原图片字节；书源未配置解密规则时原样返回 */
-    private fun decodeCoverBytes(
-        url: String,
-        bytes: ByteArray,
-        isManga: Boolean,
-        source: io.legado.app.data.entities.BaseSource?,
-        mangaBook: io.legado.app.data.entities.Book?,
-    ): ByteArray? {
-        if (ImageUtils.skipDecode(source, !isManga)) return bytes
-        return if (isManga) {
-            ImageUtils.decode(url, bytes, false, source, mangaBook)
-        } else {
-            ImageUtils.decode(url, bytes, true, source)
-        }
     }
 
     /** 网络失败或响应非图片时，回退到本书别名指向的上次成功封面；无可用旧封面返回 null */
