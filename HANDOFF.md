@@ -93,7 +93,7 @@ CalibreSourceManager ──(DataStore: calibre_library_sources) ── 来源列
 - **OPDS 抓取**：根 feed 直接含书则跟随 `next` 翻页；导航 feed 优先找“全部图书”入口（Calibre 的 By Title/By Newest、Calibre-Web 的 Alphabetical/All books 等）；兜底最多合并 8 个导航 feed（每 feed 最多 3 页），可能不全集；上限 200 页 / 20000 条。刷新失败保留上次成功快照。
 - **Content Server 入口**：用户填首页地址，自动补 `/opds`；已含 `/opds`（如 `--url-prefix`）则原样使用。
 - **书架/阅读**：`CalibreBookLauncher` 缓存命中（存在且非空）直接导入；下载先写 `.part`，成功再改名；格式不支持、空文件、认证失败要抛明确异常。
-- **降级/构建边界**：`BuildConfig.CALIBRE_DISABLE_UPDATES=true` 短路更新检查；不引入 Firebase/GMS；改动上游文件必须同步登记 `PATCHES.md`。
+- **降级/构建边界**：`BuildConfig.CALIBRE_DISABLE_UPDATES` 仅 debug 包为 `true`（正式包为 `false`，应用内更新走本仓库 Release + 更新清单）；不引入 Firebase/GMS；改动上游文件必须同步登记 `PATCHES.md`。
 - **Compose 约定**：新页面用 Compose + UDF（`@Stable`/`immutable` UiState + Intent + Effect）；UI/ViewModel 不直连网络或 SQLite。`CalibreScreen` 的封面目前是占位图，未接缓存链。
 
 ## 6. 构建与验证

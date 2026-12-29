@@ -9,7 +9,7 @@
 |---|---|---|---|
 | `app/build.gradle.kts` | plugins 块 | 移除 `alias(libs.plugins.google.services)` | 独立 `applicationId` 后 `google-services.json` 包名不匹配（R1），私有分发不需要 Firebase |
 | `app/build.gradle.kts` | `defaultConfig.applicationId` | `io.legato.kazusa` → `io.legato.kazusa.calibre` | 与官方 Legado 共存安装（G2），`namespace` 保持 `io.legado.app` 不变 |
-| `app/build.gradle.kts` | `defaultConfig` | 新增 `buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "true")` | 统一关闭应用内更新，防止拉到上游签名 APK（R2） |
+| `app/build.gradle.kts` | `defaultConfig`、`buildTypes.debug` | 新增 `buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "false")`（debug 覆盖为 `true`） | 正式包开启应用内更新；更新源已指向本仓库 Release，R2（拉到上游签名 APK）已解除；debug 包带 `.debug` 包名与 `_debug` 版本后缀，保持关闭 |
 | `app/build.gradle.kts` | `defaultConfig` | 新增 4 个 `buildConfigField("String", "CALIBRE_ONEDRIVE_*", ...)`：CLIENT_ID / ACCOUNT_TYPE / ACCESS_MODE / TENANT_ID | 由 `-P` 属性覆盖；默认 `personal` + `app-folder` 对齐 `Calibre-Cloud-Format-Sync` 已跑通配置，公开客户端 ID 集中在 `OneDriveDefaults`，不硬编码于构建脚本 |
 | `app/build.gradle.kts` | dependencies | 移除 `firebase.bom` / `firebase.analytics` / `firebase.perf` | 同上，移除 GMS 依赖 |
 | `app/build.gradle.kts` | `testImplementation` | 新增 `org.xerial:sqlite-jdbc:3.49.1.0` | 供 `CalibreMetadataReaderTest` 在 JVM 单测中只读打开样例 `metadata.db` |
@@ -21,7 +21,7 @@
 | `app/src/main/java/io/legado/app/ui/main/MainScreen.kt` | 签名与 `MainDestination.My` 分支 | 透传 `onNavigateToCalibre` | 同上 |
 | `app/src/main/java/io/legado/app/ui/main/MainNavGraph.kt` | `MainRouteHome` 与 `SettingsSearchPage.My` | 两处传入 `onNavigateToRoute(MainRouteCalibre)` | 同上 |
 | `app/src/main/java/io/legado/app/utils/FirebaseManager.kt` | 整文件 | 删除 | 对应移除 Firebase 依赖 |
-| `app/src/main/java/io/legado/app/help/update/AppUpdateGitHub.kt` | import、`getReleaseByTag()`、`checkNow()` | 新增 `BuildConfig` import；两处按 `CALIBRE_DISABLE_UPDATES` 短路（前者返回 null，后者抛 `NoStackTraceException`） | 关闭自动检查、手动检查与版本日志拉取，避免签名冲突弹窗（R2） |
+| `app/src/main/java/io/legado/app/help/update/AppUpdateGitHub.kt` | import、`getReleaseByTag()`、`checkNow()` | 新增 `BuildConfig` import；两处按 `CALIBRE_DISABLE_UPDATES` 短路（前者返回 null，后者抛 `NoStackTraceException`） | 仅 debug 包短路更新检查；正式包不再触发，避免 R2 签名冲突的原始诉求由"更新源指向本仓库"满足 |
 
 `app/google-services.json` 保留但不再参与构建（插件已移除）。`OtherSettings.firebaseEnable` 等设置项保留但无实际 Firebase 初始化，不影响运行。
 

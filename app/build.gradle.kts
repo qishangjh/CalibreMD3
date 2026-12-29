@@ -96,7 +96,9 @@ android {
 
     defaultConfig {
         applicationId = "io.github.qishangjh.kureader"
-        buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "true")
+        // 更新源已指向本仓库 Release（按 ABI + core/comic 产品标记选包），不再有拉到上游签名 APK 的风险（R2 已解除）。
+        // 正式包必须允许应用内更新；debug 构建在下面单独关掉。
+        buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "false")
         buildConfigField(
             "String",
             "CALIBRE_ONEDRIVE_CLIENT_ID",
@@ -177,6 +179,8 @@ android {
         }
         getByName("debug") {
             applicationIdSuffix = ".debug"
+            // 调试包带 .debug 包名与 _debug 版本后缀，不该参与线上更新检查。
+            buildConfigField("boolean", "CALIBRE_DISABLE_UPDATES", "true")
             if (project.hasProperty("RELEASE_STORE_FILE")) {
                 signingConfig = signingConfigs.getByName("myConfig")
             }
