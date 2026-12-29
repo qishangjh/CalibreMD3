@@ -81,9 +81,9 @@ Download the latest release from [Releases](https://github.com/qishangjh/Calibre
 
 | APK | When to use |
 |---|---|
-| `legado-1.1.1228-core-arm64-v8a.apk` | Recommended for most modern phones and tablets (64-bit only, ~22 MB) |
-| `legado-1.1.1228-core-universal.apk` | Universal build with both 64-bit and 32-bit libraries (~28 MB); use when unsure about the device ABI |
-| `legado-1.1.1228-comic-arm64-v8a.apk` | Comic-enhanced 64-bit build with local OCR, text removal and bubble detection built in (~70 MB) |
+| `kureader-1.1.1228-core-arm64-v8a.apk` | Recommended for most modern phones and tablets (64-bit only, ~22 MB) |
+| `kureader-1.1.1228-core-universal.apk` | Universal build with both 64-bit and 32-bit libraries (~28 MB); use when unsure about the device ABI |
+| `kureader-1.1.1228-comic-arm64-v8a.apk` | Comic-enhanced 64-bit build with local OCR, text removal and bubble detection built in (~70 MB) |
 
 Release APKs are **signed release builds** (Release variant + R8, signing certificate SHA-256 prefix `3fe61ddc`). They are not a Google Play distribution. `core` is the base package without a local inference runtime (cloud OCR, AI image recognition and translation remain available). `core` and `comic` share the same application ID `io.github.qishangjh.kureader`, so they **overwrite each other** — only one variant can be installed at a time, and switching between them keeps the same app data.
 

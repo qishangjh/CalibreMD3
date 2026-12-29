@@ -108,9 +108,9 @@
 
 | 安装包 | 适用场景 |
 |---|---|
-| legado-1.1.1228-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（64 位精简，约 22 MB） |
-| legado-1.1.1228-core-universal.apk | 通用架构，含 64/32 位，不确定设备 ABI 时使用（约 28 MB） |
-| legado-1.1.1228-comic-arm64-v8a.apk | 漫画增强版 64 位，内置本地 OCR / 擦字 / 气泡检测（约 70 MB） |
+| kureader-1.1.1228-core-arm64-v8a.apk | 推荐：绝大多数现代 Android 手机和平板（64 位精简，约 22 MB） |
+| kureader-1.1.1228-core-universal.apk | 通用架构，含 64/32 位，不确定设备 ABI 时使用（约 28 MB） |
+| kureader-1.1.1228-comic-arm64-v8a.apk | 漫画增强版 64 位，内置本地 OCR / 擦字 / 气泡检测（约 70 MB） |
 
 安装包为 **正式签名构建**（Release 变体 + R8，签名证书 SHA-256 前缀 `3fe61ddc`），不是 Google Play 正式发行包。core 为基础包，不含本地推理运行时；云端 OCR、AI 识图/翻译可用。core 与 comic 共用包名 `io.github.qishangjh.kureader`，**两者互斥覆盖安装，只能保留一个变体**；从其中一个切换到另一个会覆盖原应用，同包名下的书架与阅读数据可沿用。**从早期 debug 签名 Beta 升级的用户**：旧 Beta 包名为 `io.legato.kazusa.calibre.debug`，与新版 `io.github.qishangjh.kureader` 不同，两者可以并存安装、不强制卸载；但旧版里的书架、阅读进度与设置不会自动带过去，可在旧版「设置 → 备份」导出后在新版恢复，或重新添加书库来源。
 

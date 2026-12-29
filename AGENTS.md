@@ -199,7 +199,7 @@ KMP 任务名在模块实际创建后才存在；不要假装运行尚未定义�
 
 1. 目标提交的 `Verify` + `Auto Build` 均 success 后，从该 run 的 artifacts 取 `arm64-v8a-apk-appComic-release`（默认；需要 core 时另取 `arm64-v8a-apk-appCore-release`）。
 2. 解压校验 zip 完整、签名指纹 `3fe61ddc…8d1b57` 与正式包一致；记录大小与 SHA-256。
-3. 复制到 `/workspace/legado-<version>-<flavor>-<abi>.apk`，通过 `present_files` 交付，并说明这是测试包、未发布（未打 tag、未建 Release、`official.json` 未更新）。
+3. 复制到 `/workspace/kureader-<version>-<flavor>-<abi>.apk`，通过 `present_files` 交付，并说明这是测试包、未发布（未打 tag、未建 Release、`official.json` 未更新）。
 4. 等用户真机验证后明确回复“可以发布”才执行发布；有问题则修复、重跑 CI、重新出包。
 5. 用户确认前不得触发 `Release APK`；测试包不作为 Release 资产、不入库；目标提交之后 `main` 有新提交时须重新出包。
 
