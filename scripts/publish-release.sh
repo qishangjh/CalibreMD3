@@ -30,9 +30,9 @@ echo "使用构建 $run_id 的产物发布 $version"
 
 # 1. 下载并重命名 3 个 APK
 declare -A artifacts=(
-  ["universal-apk-appCore-release"]="legado-${version}-core-universal.apk"
-  ["arm64-v8a-apk-appCore-release"]="legado-${version}-core-arm64-v8a.apk"
-  ["arm64-v8a-apk-appComic-release"]="legado-${version}-comic-arm64-v8a.apk"
+  ["universal-apk-appCore-release"]="kureader-${version}-core-universal.apk"
+  ["arm64-v8a-apk-appCore-release"]="kureader-${version}-core-arm64-v8a.apk"
+  ["arm64-v8a-apk-appComic-release"]="kureader-${version}-comic-arm64-v8a.apk"
 )
 gh api "repos/$repo/actions/runs/$run_id/artifacts" \
   --jq '.artifacts[] | "\(.id) \(.name)"' > "$tmp/artifacts.list"
@@ -63,7 +63,7 @@ done < <(printf '%s\n' "${!artifacts[@]}" | sort)
 build_tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}/build-tools"
 aapt2="$(command -v aapt2 || find "$build_tools" -maxdepth 2 -name aapt2 2>/dev/null | sort -V | tail -1 || true)"
 apksigner="$(command -v apksigner || find "$build_tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -1 || true)"
-for apk in "$tmp"/legado-"${version}"-*.apk; do
+for apk in "$tmp"/kureader-"${version}"-*.apk; do
   if [[ -n "$aapt2" ]]; then
     badging="$("$aapt2" dump badging "$apk" 2>/dev/null | head -1)"
     grep -q "versionName='$version'" <<< "$badging" || { echo "版本不匹配: $apk" >&2; exit 1; }
@@ -74,7 +74,7 @@ for apk in "$tmp"/legado-"${version}"-*.apk; do
       || { echo "签名证书不匹配: $apk" >&2; exit 1; }
   fi
 done
-core_universal="$tmp/legado-${version}-core-universal.apk"
+core_universal="$tmp/kureader-${version}-core-universal.apk"
 mkdir -p "$tmp/dex"
 unzip -o -q "$core_universal" 'classes*.dex' -d "$tmp/dex"
 # 先落盘再 grep：脚本开了 pipefail，`strings | grep -q` 在 grep 命中提前退出时
@@ -106,9 +106,9 @@ if [[ -z "$notes_file" ]]; then
     echo
     echo "### 安装包"
     echo
-    echo "- \`legado-${version}-core-universal.apk\`（约 28 MB）：通用架构，含 64/32 位，不确定设备 ABI 时使用。"
-    echo "- \`legado-${version}-core-arm64-v8a.apk\`（约 22 MB）：64 位精简基础包，推荐绝大多数现代 Android 手机和平板；不含本地推理运行时，云端 OCR、AI 识图/翻译可用。"
-    echo "- \`legado-${version}-comic-arm64-v8a.apk\`（约 70 MB）：漫画增强版 64 位，内置本地 OCR、擦字与气泡检测。"
+    echo "- \`kureader-${version}-core-universal.apk\`（约 28 MB）：通用架构，含 64/32 位，不确定设备 ABI 时使用。"
+    echo "- \`kureader-${version}-core-arm64-v8a.apk\`（约 22 MB）：64 位精简基础包，推荐绝大多数现代 Android 手机和平板；不含本地推理运行时，云端 OCR、AI 识图/翻译可用。"
+    echo "- \`kureader-${version}-comic-arm64-v8a.apk\`（约 70 MB）：漫画增强版 64 位，内置本地 OCR、擦字与气泡检测。"
     echo "- core 与 comic 同包名互斥覆盖安装，只能保留一个变体；同包名数据会保留。"
     echo
     if [[ -n "$last_tag" && "$last_tag" != "$version" ]]; then

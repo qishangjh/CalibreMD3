@@ -170,7 +170,7 @@ arm64 静态扣除约为 `68.43 - 27.42 - 13.46 - 7.07 = 20.48 MiB`，约 21.5 M
   停在旧 `full` 版的用户需要手动下载一次 `comic` 包，之后恢复正常更新。历史日志还原仍回落读取 `mapping-full.txt`。
 - **长期双包发布**：`core` 与 `comic` 同版本、同签名、同 versionCode，各自 3 个 ABI 产物，挂在同一个
   GitHub Release。体积报告里的路线 B（换推理栈）不实施，检测模型外置（路线 A）暂缓。
-- 附件命名固定为 `legado-<version>-<core|comic>-<arm64-v8a|armeabi-v7a|universal>.apk`。
+- 附件命名固定为 `kureader-<version>-<core|comic>-<arm64-v8a|armeabi-v7a|universal>.apk`。
   应用内更新按命名中的产品标记过滤（`AppProduct`），只挑本产品那一份；任何一侧缺包按"暂无更新"处理，
   绝不跨产品升级（core→comic 会突然变大，comic→core 会丢本地引擎）。
 - R8 mapping 按产品分别上传为 `mapping-core.txt`／`mapping-comic.txt`，崩溃还原时不能拿错。
@@ -392,7 +392,7 @@ P1 跑受影响的编排与模型测试，并运行编译／架构门禁；P0 �
 
 - `.github/workflows/verify.yml`：core/comic 单测、lint、架构、debug build 与各自产物路径。
 - `.github/workflows/auto-release.yml`：matrix 双发；artifact 名带产品；APK 改名为
-  `legado-<version>-<product>-<abi>.apk`；mapping 分别上传为 `mapping-<product>.txt`。
+  `kureader-<version>-<product>-<abi>.apk`；mapping 分别上传为 `mapping-<product>.txt`。
 - `.github/workflows/build-apk-for-user.yml`：`product` 输入选择 `appCore`／`appComic`。
 - `.github/workflows/retrace-log.yml`：`product` 输入，按产品下载对应 mapping。
 - `baselineProfile/build.gradle.kts`：维度已对齐，profile 只生成 core 变体。
