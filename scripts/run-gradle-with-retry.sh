@@ -3,8 +3,9 @@
 #
 # 不做无条件重试：真实编译或测试失败重跑一遍只是把 CI 时间翻倍。
 # 当前门禁分层与耗时：
-#   - 每次 PR / main push：Verify 快门禁（compile + 架构护栏 + 全量 JVM 单测，约 42~60 秒），
-#     main push 另有 Auto Build 的 Release/R8 + 3 ABI 出包（约 19~24 分钟，发布必需）；
+#   - 每次 PR / main push：Verify 快门禁（compile + 架构护栏 + JVM 单测，实测 27~28 分钟，
+#     其中 comic 侧单测按 *Manga* 过滤后约 12 分钟），
+#     main push 另有 Auto Build 的 Release/R8 + ABI 出包（实测约 23 分钟，发布必需）；
 #   - 低频慢巡检（每周一 03:00 UTC 或手动勾选 full_gate=true）：lint + androidTest 编译，
 #     不阻塞发布；慢巡检步骤约十几分钟。
 # 无论哪一层，真实编译/测试失败都不应整段重跑。
