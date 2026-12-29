@@ -77,7 +77,10 @@ done
 core_universal="$tmp/legado-${version}-core-universal.apk"
 mkdir -p "$tmp/dex"
 unzip -o -q "$core_universal" 'classes*.dex' -d "$tmp/dex"
-strings "$tmp/dex"/classes*.dex | grep -q '^full-access$' \
+# 先落盘再 grep：脚本开了 pipefail，`strings | grep -q` 在 grep 命中提前退出时
+# 会让 strings 收到 SIGPIPE（141），大 dex 上会误判为「未编入 full-access」。
+strings "$tmp/dex"/classes*.dex > "$tmp/dex.strings"
+grep -q '^full-access$' "$tmp/dex.strings" \
   || { echo '未编入 full-access，终止发布' >&2; exit 1; }
 echo "校验通过：3 个产物，包名/版本/签名/full-access 均正确"
 
