@@ -1,6 +1,6 @@
 # CalibreMD3 交接文档（HANDOFF）
 
-> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-28，`main` 已包含上游同步提交 `e4b529f9`、Phase 0/1/2/3 缺陷修复合并与交付说明归档；版本号已 bump 到 `1.1.1228`，下一步为先交付测试包、用户确认后触发发布与真机验收（`docs/dev/calibre-md3/发布与真机验收清单.md`）。
+> 面向接手的开发同学 / 新 Agent。最后更新：2026-12-29，`main` 已包含上游同步提交 `e4b529f9`、Phase 0/1/2/3 缺陷修复合并与交付说明归档、CI 提速 PR #49/#50；**`1.1.1228` 已于 12-29 发布**（tag `1.1.1228`，3 个 APK，`official.json` 已指向该版本）；PR #51（`publish-release.sh` SIGPIPE 修复 + `verify` 超时 60）待合并。
 > 先读本文件，再按需查 `PATCHES.md`（上游改动登记与缺陷修复记录）与 `docs/dev/calibre-md3/`（原始需求书、审查报告、审查意见、各阶段任务书、后续优化项目书）。
 
 ## 1. 项目一句话
@@ -134,6 +134,8 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 
 - 定制改动自检：`python3 tools/check-custom-files.py`（只读；校验 `PATCHES.md` 覆盖率、四语言字符串 key 一致、硬编码中文 0、死路由 0；同步上游与发版前各跑一次）
 
+CI 现状（2026-12-29 实测，`main` `9515ebfe7` 及 PR #50）：`Verify` fast gate core 约 28 分钟（慢 runner 上出现过 41 分钟）、comic 约 17 分钟（单测按 `--tests '*Manga*'` 只跑 73 个类，保留全量编译）；`Auto Build` 约 22 分钟且日常 push/PR 只构建 `appCore`（`publish=true` 或手动 `workflow_dispatch` 才带 `appComic`）；comic 专属 R8 由 `verify.yml` 的 `comic-release-smoke` 每周一兜底。`verify.yml` job 超时 45 分钟（PR #51 拟提到 60，待合并）。
+
 样例书库在 `app/src/test/resources/calibre/{sample-library,minimal-library}/`（8 本，含多作者/系列/标签/多格式/无封面/零字节/注入字符），JVM 测试直接以 sqlite-jdbc 只读打开。
 
 ## 7. 已知限制与下一步
@@ -147,7 +149,7 @@ FLAGS='-Pkotlin.compiler.execution.strategy=in-process -Dorg.gradle.jvmargs=-Xmx
 - 正式签名包由 CI `Auto Build` 产出（core/comic，签名密钥经仓库 secrets 注入）；本地自签 release 需自行提供 keystore 与 `-PRELEASE_STORE_*`
 
 **建议下一步（按优先级）**
-0. **先执行后续优化项目书**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`，按 P0 → P1 → P2 → P3 修复 12 项已复现缺陷与高风险问题，并持续同步上游）。Phase 0/1/2/3 已完成合并（`Phase0审查意见.md`、`Phase1审查意见.md`、`Phase2审查意见.md`、`Phase3审查意见.md`）；版本号已 bump 到 `1.1.1228`（`app/version.properties`，无 LETTER）；剩余：**先按 `docs/dev/calibre-md3/发布与真机验收清单.md` 第 3 节交付测试包并等用户确认**，通过后再触发 `Release APK` 发布、写发布说明、真机门禁（含英文 locale 与 TalkBack 走查）。
+0. **后续优化项目书已执行完毕**：`docs/dev/calibre-md3/后续优化项目书.md`（依据 `代码审查报告-20261228.md`）的 12 项已复现缺陷、20 项高风险与 Phase 2/3 UI 问题均已修复并合并（`Phase0~3审查意见.md`）；**`1.1.1228` 已于 2026-12-29 发布**（tag `1.1.1228`，3 个 APK，`official.json` 已指向）。剩余：**合并 PR #51**（`verify` 超时 45→60 + `publish-release.sh` SIGPIPE 修复）；真机门禁（英文 locale 与 TalkBack 走查）按 `docs/dev/calibre-md3/发布与真机验收清单.md` 执行。
 1. **M2 云盘**：Google Drive、Dropbox、Box。先读 `docs/dev/calibre-md3/全来源方案.md` 第 2–5 节；三家各做一个 OAuth 授权器 + `BlobStore`（列目录、`metadata.db` 下载、`downloadUrl`/Range、限流退避），密码/token 统一进 Keystore 加密存储，`CalibreSourceManager` 加 `addGoogleDrive/addDropbox/addBox`，点亮 UI。建议先把 `OneDriveBlobStore` 中可复用的重试/限流/目录分页抽象成通用 `HttpBlobStore` 骨架再扩展。
 2. **M3 自建协议**：FTP / SFTP / SMB。注意新增依赖体积与 Android 兼容性；同样先做 `BlobStore`。
 3. **M4**：Wi-Fi 接收（桌面 Calibre 推书）、标注笔记、分面补齐。
