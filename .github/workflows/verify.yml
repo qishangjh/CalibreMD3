@@ -1,10 +1,14 @@
 name: Verify
 
-# 门禁分层策略（目标：不降低发布质量，把 main push 的 Verify 耗时从 ~35 分钟压到 ~1 分钟，
-# 使「每次升级」总耗时只剩 Auto Build 必需的 Release/R8 + 3 ABI 构建约 19~24 分钟）：
+# 门禁分层策略：
 #
-# 1) 快门禁（fast gate，每次 PR / main push / 手动默认都跑，42~60 秒）：
-#    compile + 架构护栏 + 全量 JVM 单测（650 个测试源文件、约 1 分钟，性价比最高的质量防线）。
+# 1) 快门禁（fast gate，每次 PR / main push / 手动默认都跑）：
+#    compile + 架构护栏 + JVM 单测。2026-12-29 实测 fast gate 27~28 分钟，
+#    其中单测执行 22 分钟（638 个测试类 / 4112 个用例，forkEvery=1 逐类独占 JVM
+#    且 maxParallelForks=1 串行，见 app/build.gradle.kts 的注释）。
+#    comic 与 core 的测试类集合只差 testComic 的 8 个 Manga* 类，因此 comic job
+#    保留全量编译，但单测只跑 --tests '*Manga*'（命中 73 类 / 630 用例，约 4.2 分钟）；
+#    共享测试里按 flavor 分支的 MangaTranslationSheetTest 也在通配符范围内。
 #    发布包本身的 Release/R8 编译由 auto-release.yml 的 Auto Build 负责，与快门禁并行且必跑，
 #    因此 PR 与 main 合起来已经覆盖「编译 + 单测 + 架构 + R8 真实出包」。
 #
@@ -54,6 +58,8 @@ jobs:
             label: comic
     name: Verify (${{ matrix.label }})
     runs-on: ubuntu-latest
+    # 防御挂死：实测 fast gate 27~28 分钟，留足余量但不放任吃满 6 小时。
+    timeout-minutes: 45
     # concurrency 放在 job 层：workflow 层的 concurrency 不保证能解析 matrix 上下文。
     # 加入 event_name，避免每周定时巡检与 main push 的快门禁互相取消。
     concurrency:
@@ -83,20 +89,39 @@ jobs:
         run: |
           sed -i '/maven.aliyun.com/d' settings.gradle
 
+      # Robolectric 不走 Gradle 仓库配置，自己从 Maven Central 镜像下载 android-all-instrumented
+      # （每个 SDK 几十 MB）到 ~/.m2；缓存它避免每次冷 runner 重复下载与限流风险。
+      - name: Cache Robolectric runtime jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       # 快门禁（PR / main push / 手动默认，以及定时巡检时一并执行）：
-      # 编译主代码与单测、架构护栏、全量 JVM 单测（约 1 分钟）。
+      # 编译主代码与单测、架构护栏、JVM 单测。
       # Reader semantic golden/contract/consumer/file tests are discovered by the
       # same unfiltered JVM task, preserving per-class Robolectric isolation.
       # 架构检查只跑一次，挂在 core job 上。
+      # comic 的单测按类名通配符过滤（见文件头说明），编译任务仍全量执行。
       # 依赖解析命中 Maven Central 限流（HTTP 429）时自动重试一次；真实编译/测试失败不重试。
       - name: Run fast gate (compile + architecture + unit tests)
+        shell: bash
         run: |
           chmod +x gradlew
-          bash scripts/run-gradle-with-retry.sh ./gradlew \
-            compileApp${{ matrix.product }}DebugKotlin \
-            compileApp${{ matrix.product }}DebugUnitTestKotlin \
-            testApp${{ matrix.product }}DebugUnitTest \
-            $([ "${{ matrix.product }}" = "Core" ] && echo verifyConfigArchitecture) \
+          args=(
+            "compileApp${{ matrix.product }}DebugKotlin"
+            "compileApp${{ matrix.product }}DebugUnitTestKotlin"
+            "testApp${{ matrix.product }}DebugUnitTest"
+          )
+          if [ "${{ matrix.product }}" = "Core" ]; then
+            args+=("verifyConfigArchitecture")
+          fi
+          if [ "${{ matrix.product }}" = "Comic" ]; then
+            args+=(--tests '*Manga*')
+          fi
+          bash scripts/run-gradle-with-retry.sh ./gradlew "${args[@]}" \
             --continue \
             --no-daemon \
             --configuration-cache
@@ -137,3 +162,41 @@ jobs:
             app/build/reports/lint-results-app${{ matrix.product }}Debug.xml
             app/build/reports/lint-results-app${{ matrix.product }}Debug.txt
             app/build/reports/lint-results-app${{ matrix.product }}Debug.sarif
+
+  # C2 之后 comic 的 Release/R8 只在发布（publish=true）或手动触发 Auto Build 时构建，
+  # 日常 push 只跑 core 的 R8。这里在每周慢巡检里补一次 comic Release 构建，
+  # 避免 proguard-manga-engine.pro 等 comic 专属 R8 规则直到发布才暴露问题。
+  comic-release-smoke:
+    name: Comic release R8 smoke (weekly)
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_gate == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare pinned UI forks
+        uses: ./.github/actions/prepare-ui-forks
+
+      - name: Remove Aliyun mirrors (unreliable in CI)
+        run: |
+          sed -i '/maven.aliyun.com/d' settings.gradle
+
+      - name: Build comic release (R8 smoke)
+        run: |
+          chmod +x gradlew
+          bash scripts/run-gradle-with-retry.sh ./gradlew assembleAppComicRelease \
+            -PCALIBRE_ONEDRIVE_ACCESS_MODE=full-access \
+            --no-daemon \
+            --configuration-cache

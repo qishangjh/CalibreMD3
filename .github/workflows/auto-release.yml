@@ -33,6 +33,7 @@ jobs:
 
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: ${{ !startsWith(github.event.head_commit.message, 'Merge pull request') }}
     outputs:
       versionL: ${{ steps.set-ver.outputs.full_version_name }}
@@ -41,6 +42,7 @@ jobs:
       commit_number: ${{ steps.set-ver.outputs.commit_number }}
       latest_tag: ${{ steps.set-ver.outputs.last_tag }}
       is_release: ${{ steps.set-ver.outputs.is_release }}
+      products: ${{ steps.set-ver.outputs.products }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -143,16 +145,31 @@ jobs:
           echo "last_tag=$LAST_TAG_FOR_LOG" >> $GITHUB_OUTPUT
           echo "is_release=$IS_RELEASE" >> $GITHUB_OUTPUT # 新s的输出标志
 
+          # 5. 构建矩阵：普通 push / PR 只构建 core；发布（publish=true）或手动触发时构建 core + comic。
+          #    comic 的 Release/R8 只在发布口与手动触发时执行，日常 push 不再重复打包；
+          #    comic 专属 R8 规则的周度兜底见 verify.yml 的 comic-release-smoke。
+          #    用 JSON 输出驱动 build 的动态 matrix（job 级 if 无法读取 matrix 上下文）。
+          if [[ "${{ inputs.publish }}" == "true" || "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo 'products=["appCore","appComic"]' >> "$GITHUB_OUTPUT"
+            echo "构建矩阵: appCore + appComic（发布/手动触发）"
+          else
+            echo 'products=["appCore"]' >> "$GITHUB_OUTPUT"
+            echo "构建矩阵: appCore（日常 push/PR，comic 留到发布构建）"
+          fi
+
   build:
     needs: prepare
     strategy:
       matrix:
         # 两个产品同时发布：core 基础版（无本地推理）与 comic 漫画增强版（内置 OCR/擦除/气泡检测）。
         # 两者的 APK 名与 artifact 名都必须带 product 前缀，否则同一 Release 内会互相覆盖。
-        product: [ appCore, appComic ]
+        # 产品列表由 prepare 按事件类型动态给出：日常 push/PR 只跑 appCore，发布/手动才带 appComic。
+        product: ${{ fromJSON(needs.prepare.outputs.products || '["appCore"]') }}
         type: [ release ]
       fail-fast: false
     runs-on: ubuntu-latest
+    # 防御挂死：实测 core 腿约 22 分钟，留足余量。
+    timeout-minutes: 60
     env:
       product: ${{ matrix.product }}
       type: ${{ matrix.type }}
@@ -311,6 +328,7 @@ jobs:
     # 只有 Release APK workflow 调用时才发布；普通 Auto Build 仍然只构建产物。
     if: inputs.publish && github.repository_owner == 'qishangjh' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
