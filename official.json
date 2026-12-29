@@ -1,39 +1,39 @@
 {
-  "tag_name": "1.1.1227a",
-  "name": "Release 1.1.1227a",
-  "body": "## 酷阅 KUreader 1.1.1227a（精选发布包）\n\n基于 **1.1.1227** 正式版的精选分发：功能与 1.1.1227 完全一致，仅保留以下 3 个常用安装包，去掉其余 5 个变体包与 comic 符号文件。\n\n### 下载\n\n| 安装包 | 体积 | 适用场景 |\n|---|---|---|\n| `legado-1.1.1227a-core-universal.apk` | 28 MB | 通用包，一个包适配所有 Android 8.0+ 设备（含 64 位与 32 位） |\n| `legado-1.1.1227a-core-arm64-v8a.apk` | 22 MB | 64 位现代手机，体积更小的 core 基础版 |\n| `legado-1.1.1227a-comic-arm64-v8a.apk` | 70 MB | 漫画增强版（内置本地 OCR/擦除/气泡检测），仅 64 位 |\n\n\n- core 与 comic 共用同一包名，属于互斥覆盖安装关系，不能同时安装。\n- 已取消：core-armeabi-v7a、comic-universal、comic-armeabi-v7a，以及全部 R8 mapping 崩溃还原符号文件。\n\n### 版本与安装说明\n\n- 包名：`io.github.qishangjh.kureader`\n- APK 内部 versionName：`1.1.1227`，versionCode：`29212`（与 1.1.1227 相同，同签名同包名，可直接覆盖安装；应用内更新不会提示升级到本版本，请手动下载）\n- 签名证书 SHA-256：`3fe61ddc28e00536ac638624eaab2ebeeb44903a6ffc84a55bfe868daf8d1b57`\n- OneDrive 全盘访问（`full-access`）已编入；若升级自更早的测试版，需重新完成一次 OneDrive 设备码登录。\n",
+  "tag_name": "1.1.1228",
+  "name": "Release 1.1.1228",
+  "body": "## 酷阅 KUreader 1.1.1228 正式版\n\n本版是 1.1.1227 之后的第一个质量治理版本：完成 Phase 0–3 共 23 个任务包（Phase 0 T1–T6、Phase 1 T1–T6、Phase 2 T1–T7、Phase 3 T1–T4），覆盖并发安全、认证与路径安全、SQL/OPDS/WebDAV 语义、UI 反馈、全量国际化、无障碍与旧入口清理。功能主线（连接来源 → 浏览/搜索 → 选择格式 → 下载 → 导入书架 → 阅读）不变。\n\n### 主要变化\n\n**1. 国际化（新增英文界面）**\n- 书库页、书籍详情、添加书库、书库主页/切换弹层的全部文案抽离为资源：`strings_calibre.xml`（111 条）、`strings_library.xml`（79 条），默认 `values/` 为英文，另含简中/港繁/繁中三套中文。\n- 系统语言切英文后，上述页面与错误提示不再出现中文残留；ViewModel 错误消息改为 `context.getString`，不再在代码里拼中文。\n\n**2. 封面体验**\n- 封面加载新增三态（加载中 / 成功 / 失败）：失败时显示占位而不是灰图或裂图，网格/列表卡片与详情页均可点击重试。\n\n**3. 无障碍**\n- 视图切换、筛选 chip、排序菜单暴露角色与选中态，朗读当前排序/筛选值。\n- 封面暴露「重试加载封面」动作；禁用项（无可用格式、目录扫描中、未发现书库）补充禁用原因；删除来源按钮朗读带来源名。\n- 图标按钮与可点击行补齐 `contentDescription` 与 48dp 最小触控目标。\n\n**4. 旧入口清理**\n- 移除「我的 → Calibre 书库」死路由与书库页旧来源管理弹层（约 −700 行）；书库空状态统一走「添加书库」页与书库切换弹层，顺带消除旧表单保存态卡住的问题。\n\n**5. 稳定性与正确性（Phase 0–2）**\n- **并发与生命周期**：阅读器租约与来源切换并发安全、分页加载可取消并复位、添加书库动作可取消且旧协程不再写状态、初始化重试与状态恢复。\n- **认证与安全**：认证异常透传（不再静默失败）、OneDrive 401 重试单位修正、格式校验与缓存路径穿越防护、下载严格大小校验。\n- **数据语义**：SQL 系列排序/精确筛选/多词搜索/语言大小写；OPDS 评分尺度与格式白名单、空库与截断标记；WebDAV 重定向与 Digest（nc/多 challenge/SHA-256）；DataStore 配置损坏显式报错。\n- **交互反馈**：空状态、表单保存反馈、删除文案与失败提示、搜索错误可见（不再静默空结果）、全局搜索先切来源并排除内置书库。\n\n**6. 应用内更新**\n- 更新清单（`update-manifests` 分支的 `official.json` / `beta.json`）改为从仓库 Releases 自动重建：发布 Release 后立即刷新，另加 release 事件与每日定时兜底，手动创建的 Release 也不会再让清单滞后。\n- 版本比较支持正式版字母修订号（如 `1.1.1227a`）与 `1.1.1228-beta.1` 预发布号，并拒绝把 `upstream-3.26.34` 之类的非版本标签误判为新版本。\n- 启动时检测到新版本会弹窗展示更新日志（Release 正文）与下载入口；「我的 → 关于 → 检查更新」同样可查看更新日志并下载。\n\n**7. 测试与门禁**\n- 仓库内 `tools/jvm-verify` 143 个 JVM 测试全绿；`Verify (core/comic)` 编译 + 架构护栏 + 全量单测通过；`Auto Build` 产出 core/comic 正式签名包。\n\n### 下载\n\n| 安装包 | 体积 | 适用场景 |\n|---|---|---|\n| `legado-1.1.1228-core-arm64-v8a.apk` | 约 22 MB | 推荐：绝大多数现代 Android 手机和平板（64 位精简） |\n| `legado-1.1.1228-core-universal.apk` | 约 28 MB | 通用架构，含 64/32 位，不确定 ABI 时使用 |\n| `legado-1.1.1228-comic-arm64-v8a.apk` | 约 70 MB | 漫画增强版 64 位，内置本地 OCR / 擦字 / 气泡检测 |\n\n- 包名：`io.github.qishangjh.kureader`；core 与 comic 互斥覆盖安装，只能保留一个变体。\n- 签名证书 SHA-256：`3fe61ddc28e00536ac638624eaab2ebeeb44903a6ffc84a55bfe868daf8d1b57`（与 1.1.1227 / 1.1.1227a 相同，可直接覆盖安装）。\n- 最低系统：Android 8.0（API 26）。\n- 已装 1.1.1227 / 1.1.1227a 的用户：同签名同包名，直接覆盖安装即可，书架与书库数据保留；应用内更新会提示升级到本版本。\n\n### 已知限制\n\n- 英文文案为开发直译，个别措辞可能不够地道，后续版本继续润色。\n- 无障碍仅通过代码层与编译门禁验证，TalkBack 真机走查待补。\n- 下载任务中心（进度/取消/续传）、正文增量同步、KOSync 等能力尚未实现，详见 README「当前状态与已知限制」。\n- Google Drive / Dropbox / Box、FTP / SFTP / SMB、Calibre 无线设备连接仍在规划中。\n",
   "prerelease": false,
-  "created_at": "2026-12-27T02:50:05Z",
+  "created_at": "2026-12-29T01:55:56Z",
   "assets": [
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-comic-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1228/legado-1.1.1228-comic-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T03:29:42Z",
-      "download_count": 1,
-      "id": 950083647,
-      "name": "legado-1.1.1227a-comic-arm64-v8a.apk",
+      "created_at": "2026-12-29T02:48:27Z",
+      "download_count": 0,
+      "id": 962354602,
+      "name": "legado-1.1.1228-comic-arm64-v8a.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083647"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/962354602"
     },
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-core-arm64-v8a.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1228/legado-1.1.1228-core-arm64-v8a.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T03:29:42Z",
-      "download_count": 1,
-      "id": 950083645,
-      "name": "legado-1.1.1227a-core-arm64-v8a.apk",
+      "created_at": "2026-12-29T02:48:27Z",
+      "download_count": 0,
+      "id": 962354603,
+      "name": "legado-1.1.1228-core-arm64-v8a.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083645"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/962354603"
     },
     {
-      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1227a/legado-1.1.1227a-core-universal.apk",
+      "browser_download_url": "https://github.com/qishangjh/CalibreMD3/releases/download/1.1.1228/legado-1.1.1228-core-universal.apk",
       "content_type": "application/vnd.android.package-archive",
-      "created_at": "2026-12-27T03:29:42Z",
-      "download_count": 1,
-      "id": 950083644,
-      "name": "legado-1.1.1227a-core-universal.apk",
+      "created_at": "2026-12-29T02:48:27Z",
+      "download_count": 0,
+      "id": 962354600,
+      "name": "legado-1.1.1228-core-universal.apk",
       "state": "uploaded",
-      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/950083644"
+      "url": "https://api.github.com/repos/qishangjh/CalibreMD3/releases/assets/962354600"
     }
   ]
 }
