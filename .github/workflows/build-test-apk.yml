@@ -32,20 +32,20 @@ jobs:
       PRODUCT_TAG: ${{ (github.event.inputs.product || 'appCore') == 'appComic' && 'comic' || 'core' }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.branch || github.ref }}
           fetch-depth: 0
           submodules: true
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: 21
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Prepare pinned UI forks
         uses: ./.github/actions/prepare-ui-forks
@@ -108,7 +108,7 @@ jobs:
           ls -la
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: KUreader-test-apk-${{ env.PRODUCT_TAG }}-${{ github.run_number }}
           path: app/build/outputs/apk/${{ env.PRODUCT }}/debug/*.apk
