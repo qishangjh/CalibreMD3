@@ -44,7 +44,7 @@ jobs:
       is_release: ${{ steps.set-ver.outputs.is_release }}
       products: ${{ steps.set-ver.outputs.products }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
@@ -179,17 +179,17 @@ jobs:
       COMMIT_NUMBER_VAL: ${{ needs.prepare.outputs.commit_number }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: true
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: 21
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Prepare pinned UI forks
         uses: ./.github/actions/prepare-ui-forks
       - name: Clear 18PlusList.txt
@@ -224,12 +224,12 @@ jobs:
       # 之前由 Build Web 工作流用 GITHUB_TOKEN 回写产物，被 main 的「必须走 PR」规则集挡住，
       # 导致产物长期停在旧版本；这里直接构建，产物永远和 modules/web 源码同源。
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 9
           run_install: false
@@ -239,7 +239,7 @@ jobs:
         shell: bash
         run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         name: Setup pnpm cache
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
@@ -293,14 +293,14 @@ jobs:
       # 发布清单只保留 3 个 APK：core 的 universal/arm64-v8a、comic 的 arm64-v8a；其余 ABI 不上传。
       - name: Upload universal APK
         if: matrix.product == 'appCore'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: universal-apk-${{ env.product }}-${{ env.type }}
           if-no-files-found: error
           path: app/build/outputs/apk/${{ env.product }}/${{ env.type }}/*universal*.apk
 
       - name: Upload arm64-v8a APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: arm64-v8a-apk-${{ env.product }}-${{ env.type }}
           if-no-files-found: error
@@ -317,7 +317,7 @@ jobs:
 
       - name: Upload Release Metadata
         if: matrix.type == 'release'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-metadata
           if-no-files-found: error
@@ -330,14 +330,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
 
       # 1. 仅下载发布清单中的 3 个 APK：core-universal / core-arm64-v8a / comic-arm64-v8a
       - name: 下载所有 APK Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: '{universal-apk-appCore-release,arm64-v8a-apk-appCore-release,arm64-v8a-apk-appComic-release}'
           path: artifacts
