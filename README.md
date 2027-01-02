@@ -178,6 +178,34 @@
 
 使用中仍可能遇到连接、格式解析、缓存或导入问题。反馈问题时请附上应用版本、Android 版本、来源类型、复现步骤和脱敏日志；不要提交账号密码、OAuth Token、私有书库地址或个人书籍文件。
 
+## 待优化事项（下次一起处理）
+
+以下是代码走查中已确认、但**本轮未修改**的缺陷与改进点，统一记在这里，下一轮一起处理。行号以当前版本为准，动手时请以实际源码复核。路径均相对于 `app/src/main/java/io/legado/app/`。
+
+### 1. 主题管理里的「翻页动画」开关是死开关
+
+- **问题**：主题管理里的「翻页动画」开关只写配置，阅读器渲染翻页时完全不读这个字段，拨动后没有任何效果。
+- **位置**：`ui/config/themeManage/EditThemeSheet.kt`（约 214-218 行）写入主题包字段 `ThemeExportData.swipeAnimation`（应用主题后落到 `AppShellSettings.swipeAnimation`）；除配置读写与持久化链路外，只有 `ui/config/themeConfig/ThemeConfig.kt`（约 45 行）的 getter 和 `domain/model/settings/AppUiConfiguration.kt`（约 34 行，电纸书模式下强制置 `false`）会读写它；`model/ReadBook.kt` 的 `pageAnim()`（约 2040-2048 行）等阅读渲染链路均未消费该字段。
+- **优化方案**：二选一，需产品决策。① 在 `ReadBook.pageAnim()` 接入「`swipeAnimation == false` → `PageAnim.noAnim`」；注意老用户主题包与备份里可能已存有 `swipeAnimation=false`，升级后会突然没有翻页动画，建议配合迁移或默认值处理。② 直接从主题管理 UI 移除该开关，避免误导。
+
+### 2. 电纸书主题下「翻页动画」的显示值与写入值不是同一个字段
+
+- **问题**：下拉框读的字段和电纸书模式下实际生效、实际写入的字段不一致，导致选中项与真实生效的动画对不上。
+- **位置**：`help/config/ReadBookConfig.kt` 约 1105 行 `getPageAnim()` 读 `styleConfig.pageAnim`；而 `curPageAnim()`（约 1093 行）在 `isEInkMode` 时读 `pageAnimEInk`，`withCurPageAnim`（约 1090-1091 行）在电纸书下也写 `pageAnimEInk`。
+- **优化方案**：把 `getPageAnim()` 改为返回 `curPageAnim()`（`styleConfig.pageAnim` 目前只被 `ui/book/read/sheet/GlobalThemePage.kt` 第 100 行用作展示，改动风险低），并补一条单元测试覆盖电纸书主题下的读写一致。
+
+### 3. 「本书翻页动画」弹窗的「默认」选项永远高亮不了
+
+- **问题**：弹窗把「已解析的生效值」当作当前选中值，导致 `-1`（默认 / 跟随全局）这个选项永远无法被选中显示。
+- **位置**：`ui/book/read/sheet/PageAnimConfigSheet.kt` 第 40 行、`ui/book/read/sheet/ReaderMoreActionsSheet.kt` 第 319 行，均以 `getPageAnim()`（`data/entities/Book.kt` 约 286-292 行已把 `null` 和 `< 0` 解析成全局生效值）作为 `selectedValue`。
+- **优化方案**：改为读取原始值 `book?.config?.pageAnim ?: -1`（`ReadConfig.pageAnim` 为可空字段，见 `Book.kt` 约 489 行），并核对选择「默认」后的写回逻辑。
+
+### 4. 导出 TXT / EPUB 没有进度条
+
+- **问题**：导出通知卡片只有一行文本，没有进度条；正文导出过程中也看不到章节级进度，用户只能干等。
+- **位置**：`service/ExportBookService.kt` 的 `upExportNotification()`（约 190-213 行）只调用 `setContentText(notificationContentText)`，未调用 `setProgress()`；文本导出时 `exportMsg` 仅在开始与结束更新（约 154、283 行），章节进度虽已写入 `exportProgress`（约 416、726 行）但未反映到通知上；目前只有漫画导出有 `feature_manga_export_progress` 这类进度文案。
+- **优化方案**：通知栏增加 `setProgress(total, completed, false)`；`exportTxt` / `exportEpub` 的章节回调同步更新 `exportProgress` 与 `exportMsg`（如「已导出 X/Y 章」），与 `service/CacheBookService.kt`（约 595 行 `setProgress(total, progress, false)`）的进度展示方式保持一致。
+
 ## 路线图
 
 以下是后续可评估的方向，不代表已经承诺的发布日期。优先级会根据实际使用反馈、实现成本和稳定性调整。
